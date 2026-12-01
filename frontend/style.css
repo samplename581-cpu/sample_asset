@@ -115,3 +115,165 @@ textarea { width: 100%; border: 1px solid #d1d5db; border-radius: 6px;
 .done-box { background: #ecfdf5; border: 1px solid #6ee7b7; border-radius: 6px; padding: 12px 16px; margin-top: 14px; }
 .suggestion-box { background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 6px;
   padding: 8px 12px; font-size: 12px; margin-bottom: 10px; }
+
+/* ================================================================
+   ダークモード — OS の設定 (prefers-color-scheme: dark) に自動追従
+   ================================================================ */
+@media (prefers-color-scheme: dark) {
+
+  /* ---- base ---- */
+  body {
+    color: #d1d5db;          /* 明るいグレー本文 */
+    background: #111318;     /* 黒に近いページ背景 */
+  }
+
+  /* ---- topbar ---- */
+  .topbar {
+    background: #1c1f26;
+    border-bottom-color: #2d3139;
+  }
+
+  /* ---- left pane ---- */
+  .pane-left {
+    background: #1c1f26;     /* チャコールグレー */
+    border-right-color: #2d3139;
+  }
+  .filter-row {
+    border-bottom-color: #2d3139;
+  }
+  .filter-row input {
+    background: #252830;
+    border-color: #3a3f4a;
+    color: #d1d5db;
+  }
+  .filter-row input::placeholder { color: #6b7280; }
+  .filter-row button {
+    background: #252830;
+    border-color: #3a3f4a;
+    color: #d1d5db;
+  }
+  .filter-row button:hover { background: #2d3139; }
+
+  /* ---- ticket list ---- */
+  .ticket-list li {
+    border-bottom-color: #2d3139;
+  }
+  .ticket-list li:hover { background: #232733; }
+  /* 選択中の候補: アクセント色を使用 */
+  .ticket-list li.active {
+    background: #1a2540;
+    border-left-color: #3b82f6;
+  }
+  .ticket-list .t-id    { color: #9ca3af; }
+  .ticket-list .t-title { color: #e5e7eb; }
+  .ticket-list .t-status { color: #6b7280; }
+  .ticket-list .placeholder { color: #6b7280; }
+
+  .pagination-row {
+    border-top-color: #2d3139;
+  }
+  .pagination-row button {
+    background: #1c1f26;
+    border-color: #3a3f4a;
+    color: #d1d5db;
+  }
+  .pagination-row button:disabled { color: #4b5563; }
+
+  /* ---- right pane ---- */
+  .no-selection { color: #6b7280; }
+
+  /* テキストエリア */
+  textarea {
+    background: #1c1f26;     /* チャコールグレー */
+    border-color: #3a3f4a;
+    color: #d1d5db;
+  }
+
+  /* ---- description / source-list ---- */
+  .description {
+    background: #1c1f26;
+    border-color: #2d3139;
+    color: #d1d5db;
+  }
+  .source-list li {
+    background: #1c1f26;
+    border-color: #2d3139;
+    color: #d1d5db;
+  }
+  .source-list .s-snippet { color: #9ca3af; }
+  .source-list .s-meta    { color: #6b7280; }
+
+  /* ---- section headings ---- */
+  section h3 { border-bottom-color: #2d3139; color: #e5e7eb; }
+  h2 { color: #e5e7eb; }
+  .meta-text { color: #9ca3af; }
+  .ticket-id { color: #9ca3af; }
+  .status-badge {
+    background: #2d3139;
+    color: #d1d5db;
+  }
+  .citation-id {
+    background: #1a2540;
+    color: #93c5fd;
+  }
+
+  /* ---- buttons ---- */
+  .btn-primary {
+    background: #3b82f6;
+    color: #fff;
+  }
+  .btn-primary:hover { background: #2563eb; }
+  .btn-secondary {
+    background: #252830;
+    border-color: #3a3f4a;
+    color: #d1d5db;
+  }
+  .btn-secondary:hover { background: #2d3139; }
+
+  /* ---- badges ---- */
+  .badge-mock    { background: #3b2a0a; color: #fcd34d; }
+  .badge-watsonx { background: #1a2540; color: #93c5fd; }
+  .badge-other   { background: #2d3139; color: #d1d5db; }
+  .badge-ok      { background: #052e16; color: #6ee7b7; }
+
+  /* ---- error / loading / warning ---- */
+  .error-box {
+    background: #2d1515;
+    border-color: #7f1d1d;
+    color: #fca5a5;
+  }
+  .loading { color: #9ca3af; }
+  .warning-box {
+    background: #2a2000;
+    border-color: #ca8a04;
+    color: #fcd34d;
+  }
+
+  /* ---- inquiry form ---- */
+  .field input[type=text],
+  .field input[type=email] {
+    background: #1c1f26;
+    border-color: #3a3f4a;
+    color: #d1d5db;
+  }
+  .field input::placeholder { color: #6b7280; }
+  .hint { color: #9ca3af; }
+  .req { background: #7f1d1d; color: #fca5a5; }
+  .opt { background: #2d3139; color: #9ca3af; }
+  .types label {
+    background: #252830;
+    border-color: #3a3f4a;
+    color: #d1d5db;
+  }
+  .done-box {
+    background: #052e16;
+    border-color: #065f46;
+    color: #6ee7b7;
+  }
+  .suggestion-box {
+    background: #1e1a40;
+    border-color: #7c3aed;
+    color: #c4b5fd;
+  }
+
+} /* end @media (prefers-color-scheme: dark) */

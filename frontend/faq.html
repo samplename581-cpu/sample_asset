@@ -38,6 +38,43 @@
     .faq-empty { color: #9ca3af; font-size: 13px; padding: 16px; }
 
     .faq-item-category { font-size: 11px; color: #9ca3af; }
+
+    /* ---- ダークモード: FAQ 専用スタイル ---- */
+    @media (prefers-color-scheme: dark) {
+      .faq-nav-link {
+        background: #252830;
+        border-color: #3a3f4a;
+        color: #d1d5db;
+      }
+      .faq-nav-link:hover { background: #2d3139; }
+
+      .faq-answer-title { color: #e5e7eb; }
+      .faq-answer-category { color: #9ca3af; }
+
+      /* コピーボタン: アクセント色 (#3b82f6) を使用 */
+      .faq-copy-btn {
+        background: #1a2540;
+        border-color: #3b82f6;
+        color: #93c5fd;
+      }
+      .faq-copy-btn:hover { background: #1e2d55; }
+      /* コピー完了: 緑系で視認性を確保 */
+      .faq-copy-btn.copied {
+        background: #052e16;
+        color: #6ee7b7;
+        border-color: #065f46;
+      }
+
+      /* 回答なし警告 */
+      .faq-unavailable {
+        background: #2a2000;
+        border-color: #ca8a04;
+        color: #fcd34d;
+      }
+
+      .faq-empty { color: #6b7280; }
+      .faq-item-category { color: #6b7280; }
+    }
   </style>
 </head>
 <body>
