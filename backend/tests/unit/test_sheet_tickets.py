@@ -76,15 +76,50 @@ def test_invalid_rows_are_skipped_without_logging_values(caplog: pytest.LogCaptu
     assert "bad" not in caplog.text and "秘密" not in caplog.text
 
 
-def test_add_new_tickets_never_overwrites(tmp_seed_dir: Path, tmp_runtime_dir: Path) -> None:
+def test_sync_adds_new_and_keeps_body(tmp_seed_dir: Path, tmp_runtime_dir: Path) -> None:
     repo = JsonTicketRepository(str(tmp_seed_dir), str(tmp_runtime_dir))
     tickets, _ = rows_to_tickets([_row()])
-    assert repo.add_new_tickets(tickets) == 1
-    changed, _ = rows_to_tickets([_row(商品名="別の商品")])
-    assert repo.add_new_tickets(changed) == 0
-    assert repo.get_ticket("Q1124-01").product_name == "デスク「ブナ」"
+    assert repo.sync_from_sheet(tickets) == (1, 0)
+    assert repo.sync_from_sheet(tickets) == (0, 0)  # 変化なしなら保存もしない
+    changed, _ = rows_to_tickets([_row(商品名="別の商品", お客様名="別人")])
+    assert repo.sync_from_sheet(changed) == (0, 0)
+    t = repo.get_ticket("Q1124-01")
+    assert (t.product_name, t.customer_name) == ("デスク「ブナ」", "秘密 花子")
     reloaded = JsonTicketRepository(str(tmp_seed_dir), str(tmp_runtime_dir))
     assert reloaded.get_ticket("Q1124-01").has_attachment is True
+
+
+def test_sync_applies_hand_edits_from_sheet(tmp_seed_dir: Path, tmp_runtime_dir: Path) -> None:
+    repo = JsonTicketRepository(str(tmp_seed_dir), str(tmp_runtime_dir))
+    repo.sync_from_sheet(rows_to_tickets([_row(カテゴリ="配送関連", 緊急度="高")])[0])
+    edited = _row(
+        カテゴリ="", 緊急度="低", 対応区分="FAQで回答", 担当="窓口担当",
+        FAQ番号="FAQ-03", ステータス="完了",
+    )  # fmt: skip
+    assert repo.sync_from_sheet(rows_to_tickets([edited])[0]) == (0, 1)
+    t = repo.get_ticket("Q1124-01")
+    assert t.category == "配送関連"  # 空欄ではアプリの値を消さない
+    assert (t.priority, t.handling_type, t.assigned_team, t.faq_id, t.status) == (
+        "低", "FAQで回答", "窓口担当", "FAQ-03", "完了",
+    )  # fmt: skip
+    assert t.version == 2
+    reloaded = JsonTicketRepository(str(tmp_seed_dir), str(tmp_runtime_dir))
+    assert reloaded.get_ticket("Q1124-01").status == "完了"
+
+
+def test_sync_fills_photos_added_later(tmp_seed_dir: Path, tmp_runtime_dir: Path) -> None:
+    repo = JsonTicketRepository(str(tmp_seed_dir), str(tmp_runtime_dir))
+    pending = _row(添付画像="添付確認中（残る場合は元メールを確認）")
+    repo.sync_from_sheet(rows_to_tickets([pending])[0])
+    fid = "1AbCdEfGhIjKlMnOpQrStUv"
+    done = _row(添付画像URL=[f"https://drive.google.com/file/d/{fid}/view"])
+    assert repo.sync_from_sheet(rows_to_tickets([done])[0]) == (0, 1)
+    assert repo.get_ticket("Q1124-01").attachment_file_ids == [fid]
+
+
+def test_bad_faq_id_in_sheet_does_not_drop_row() -> None:
+    tickets, skipped = rows_to_tickets([_row(FAQ番号="faq3")])
+    assert skipped == 0 and tickets[0].faq_id is None
 
 
 @pytest.mark.parametrize(

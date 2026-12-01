@@ -1,6 +1,7 @@
 """メール転記スプシ（GAS の doGet が返す JSON）からチケットを取り込む。
 
-取り込みは新しい受付番号の追加だけ。分類・ステータスの書き戻しは push_fields（doPost）で行う。
+新しい受付番号は追加し、既にあるチケットはスプシで手直しされた分類・ステータス・添付写真を反映する。
+アプリでの分類・ステータス変更は push_fields（doPost）でスプシに書き戻す。
 """
 
 from __future__ import annotations
@@ -16,7 +17,12 @@ from typing import Any
 
 import pydantic
 
-from helpdesk.domain.models import DRIVE_FILE_ID_PATTERN, Ticket, build_ticket_title
+from helpdesk.domain.models import (
+    _FAQ_ID_PATTERN,
+    DRIVE_FILE_ID_PATTERN,
+    Ticket,
+    build_ticket_title,
+)
 from helpdesk.ports.ticket_repository import TicketRepository
 
 logger = logging.getLogger("helpdesk.adapters.sheet_tickets")
@@ -61,6 +67,9 @@ def row_to_ticket(row: dict[str, Any]) -> Ticket:
         if created_raw
         else datetime.now(UTC)
     )
+    faq_id = _text(row, "FAQ番号")
+    if faq_id and not re.fullmatch(_FAQ_ID_PATTERN, faq_id):
+        faq_id = None  # 手入力の書き間違いで行ごと取り込めなくならないよう、FAQ番号だけ捨てる
     return Ticket.model_validate(
         {
             "ticket_id": _text(row, "受付番号"),
@@ -71,6 +80,11 @@ def row_to_ticket(row: dict[str, Any]) -> Ticket:
             "customer_email": _text(row, "メールアドレス"),
             "order_number": _text(row, "注文番号"),
             "product_name": product_name,
+            "category": _text(row, "カテゴリ"),
+            "priority": _text(row, "緊急度"),
+            "handling_type": _text(row, "対応区分"),
+            "assigned_team": _text(row, "担当"),
+            "faq_id": faq_id,
             "status": _text(row, "ステータス") or "未対応",
             "has_attachment": _text(row, "添付画像") is not None,
             "attachment_file_ids": drive_file_ids(row.get("添付画像URL")),
@@ -132,14 +146,16 @@ def push_fields(url: str, token: str, ticket_id: str, fields: dict[str, str]) ->
 async def run_sheet_sync(
     repository: TicketRepository, url: str, token: str, interval: int
 ) -> None:
-    """interval 秒ごとにスプシを読み、まだ無い受付番号のチケットだけを追加し続ける。"""
+    """interval 秒ごとにスプシを読み、新しいチケットの追加と、手直しされた項目の反映を続ける。"""
     while True:
         try:
             rows = await asyncio.to_thread(fetch_rows, url, token)
             tickets, skipped = rows_to_tickets(rows)
-            added = repository.add_new_tickets(tickets)
-            if added or skipped:
-                logger.info("Sheet sync: added=%d skipped=%d", added, skipped)
+            added, updated = repository.sync_from_sheet(tickets)
+            if added or updated or skipped:
+                logger.info(
+                    "Sheet sync: added=%d updated=%d skipped=%d", added, updated, skipped
+                )
         except Exception as exc:
             logger.error("Sheet sync failed: error_type=%s", exc.__class__.__name__)
         await asyncio.sleep(interval)

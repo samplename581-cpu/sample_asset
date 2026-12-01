@@ -16,6 +16,9 @@ from helpdesk.domain.models import (
     build_ticket_title,
 )
 
+# スプシで手直しされたら、アプリにも反映する項目
+SHEET_SYNC_FIELDS = ("category", "priority", "handling_type", "assigned_team", "faq_id", "status")
+
 
 class JsonTicketRepository:
     """JSON-based repository implementing TicketRepository port with in-memory caching and atomic file writes."""
@@ -128,16 +131,39 @@ class JsonTicketRepository:
                     max_num = max(max_num, int(num_part))
         return f"TKT-{max_num + 1:08d}"
 
-    def add_new_tickets(self, tickets: list[Ticket]) -> int:
-        """まだ無い受付番号のチケットだけを追加する。既存チケット（担当者の更新済み）は上書きしない。"""
+    def sync_from_sheet(self, tickets: list[Ticket]) -> tuple[int, int]:
+        """スプシの行を反映し、(追加数, 更新数) を返す。
+
+        既存チケットは分類・ステータスと添付写真だけをスプシの値に合わせる（スプシを正とする）。
+        本文・お客様情報は上書きしない。スプシの空欄は未入力とみなし、アプリの値を消さない。
+        """
         with self._lock:
-            new = [t for t in tickets if t.ticket_id not in self._tickets]
-            if not new:
-                return 0
-            for ticket in new:
-                self._tickets[ticket.ticket_id] = ticket
-            self._save_atomic()
-            return len(new)
+            added = updated = 0
+            for sheet in tickets:
+                current = self._tickets.get(sheet.ticket_id)
+                if current is None:
+                    self._tickets[sheet.ticket_id] = sheet
+                    added += 1
+                    continue
+                changes: dict[str, object] = {
+                    f: getattr(sheet, f)
+                    for f in SHEET_SYNC_FIELDS
+                    if getattr(sheet, f) is not None and getattr(sheet, f) != getattr(current, f)
+                }
+                # 添付は GAS が後から書き込むため、スプシの状態に合わせ直す
+                if (sheet.has_attachment, sheet.attachment_file_ids) != (
+                    current.has_attachment,
+                    current.attachment_file_ids,
+                ):
+                    changes["has_attachment"] = sheet.has_attachment
+                    changes["attachment_file_ids"] = sheet.attachment_file_ids
+                if changes:
+                    changes["version"] = current.version + 1
+                    self._tickets[sheet.ticket_id] = current.model_copy(update=changes)
+                    updated += 1
+            if added or updated:
+                self._save_atomic()
+            return added, updated
 
     def create_ticket(self, data: TicketCreate) -> Ticket:
         with self._lock:
