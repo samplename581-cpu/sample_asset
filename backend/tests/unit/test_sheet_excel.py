@@ -324,7 +324,9 @@ def test_permission_error_does_not_log_pii(
 # ---------------------------------------------------------------------------
 
 def test_no_empty_row_does_not_raise(exporter: ExcelSheetExporter) -> None:
-    """受け入れ条件7: 空き行がない状態で append_ticket しても例外が起きない。"""
+    """受け入れ条件7: 空き行がない状態で append_ticket しても例外が起きない。
+    さらに、シートが末尾に伸びてチケットが実際に書き込まれることを確認する。
+    """
     # 出力ファイルを初期化してから全データ行を埋める
     exporter._ensure_output_exists()
     wb = openpyxl.load_workbook(str(exporter._output_path))
@@ -353,10 +355,19 @@ def test_no_empty_row_does_not_raise(exporter: ExcelSheetExporter) -> None:
         ws.cell(row[0].row, ticket_id_col).value = f"DUMMY-{i:04d}"
 
     wb.save(str(exporter._output_path))
+    rows_before = openpyxl.load_workbook(str(exporter._output_path)).worksheets[0].max_row
 
-    # 新しいチケットを追記しても例外にならないことを確認
+    # 新しいチケットを追記しても例外にならず、シートが 1 行伸びることを確認
     new_ticket = _make_ticket(ticket_id="TKT-99999999")
     exporter.append_ticket(new_ticket)  # raises してはいけない
+
+    wb_after = openpyxl.load_workbook(str(exporter._output_path))
+    ws_after = wb_after.worksheets[0]
+    assert ws_after.max_row == rows_before + 1, "全行が埋まっていても末尾に1行追記されるべき"
+
+    # 追記されたチケットIDが正しく書き込まれていることを確認
+    last_row_id = ws_after.cell(ws_after.max_row, ticket_id_col).value
+    assert last_row_id == "TKT-99999999", f"末尾行の受付番号が期待値と異なる: {last_row_id}"
 
 
 # ---------------------------------------------------------------------------

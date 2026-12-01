@@ -111,13 +111,8 @@ class ExcelSheetExporter:
                         )
                         return
 
-                # 空き行の検出
+                # 空き行の検出（既存行が全て埋まっている場合は末尾に追記）
                 empty_row = self._find_empty_row(ws, header_row, ticket_id_col)
-                if empty_row is None:
-                    logger.error(
-                        "sheet_exporter: 空き行がありません。ticket_id=%s", ticket.ticket_id
-                    )
-                    return
 
                 self._write_row(ws, empty_row, col_map, ticket)
                 self._save_atomic(wb)
@@ -208,13 +203,19 @@ class ExcelSheetExporter:
 
     def _find_empty_row(
         self, ws: Any, header_row: int, ticket_id_col: int
-    ) -> int | None:
-        """「受付番号」列が空の最初のデータ行番号を返す。"""
+    ) -> int:
+        """「受付番号」列が空の最初のデータ行番号を返す。
+
+        既存の行がすべて埋まっている場合は ws.max_row + 1 を返す。
+        これにより、テンプレートのデータ行数（既定 20 行）を超えても
+        シートを末尾に向かって伸ばして書き込める。
+        """
         for row in ws.iter_rows(min_row=header_row + 1, min_col=ticket_id_col, max_col=ticket_id_col):
             cell = row[0]
             if cell.value is None or str(cell.value).strip() == "":
                 return int(cell.row)
-        return None
+        # 既存行がすべて埋まっている場合はシートを 1 行伸ばす
+        return int(ws.max_row) + 1
 
     def _write_row(
         self, ws: Any, row_num: int, col_map: dict[str, int], ticket: Ticket
