@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -45,6 +45,8 @@ class Ticket(BaseModel):
     resolution: str | None = Field(None, max_length=10000)
     has_attachment: bool = False
     version: int = Field(ge=1, default=1)
+    first_response_at: datetime | None = None
+    first_response_type: Literal["一次返信", "回答"] | None = None
 
     @field_validator("ticket_id")
     @classmethod
@@ -90,6 +92,25 @@ class TicketUpdate(BaseModel):
 
 class TicketPage(BaseModel):
     items: list[Ticket]
+    next_cursor: str | None
+
+
+class FirstResponseCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    responded_at: datetime | None = None  # 省略時はサーバーの現在時刻
+    response_type: Literal["一次返信", "回答"]
+
+
+class TicketResponse(Ticket):
+    """API レスポンス用 Ticket。due_at と deadline_status を追加する。"""
+
+    due_at: datetime
+    deadline_status: str
+
+
+class TicketResponsePage(BaseModel):
+    items: list[TicketResponse]
     next_cursor: str | None
 
 
@@ -162,3 +183,25 @@ class DraftAnswerResponse(BaseModel):
     needs_human_confirmation: bool = True
     missing_information: list[str]
     metadata: DraftAnswerResponseMeta
+
+
+class HandoffDraftResponse(BaseModel):
+    ticket_id: str
+    draft_text: str
+    contact_by_date: str
+    is_handoff: bool
+
+
+class ByResponseTypeMetrics(BaseModel):
+    count: int
+    frt_avg_minutes: float | None
+
+
+class ResponseTimeMetrics(BaseModel):
+    total: int                                          # 全チケット数
+    responded: int                                      # 初回返信を記録した件数
+    frt_avg_minutes: float | None                       # 返信済みが0件のとき None
+    frt_median_minutes: float | None                    # 返信済みが0件のとき None
+    sl_rate: float | None                               # 返信済みが0件のとき None（0.0〜1.0）
+    overdue_open: int                                   # 未返信で now > due_at の件数
+    by_response_type: dict[str, ByResponseTypeMetrics]  # キー: "一次返信" / "回答"

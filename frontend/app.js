@@ -11,12 +11,17 @@ let currentTicketId = null;
 let nextCursor = null;
 let filterStatus = "";
 let isLoading = false;
+/** @type {Array<Object>} ページネーションで取得済みのチケット全件キャッシュ */
+let loadedTickets = [];
+/** @type {"deadline"|"created_at"} */
+let sortOrder = "deadline";
 
 // ── DOM refs ───────────────────────────────────────────────────────────────
 const ticketList      = document.getElementById("ticketList");
 const btnLoadMore     = document.getElementById("btnLoadMore");
 const btnFilter       = document.getElementById("btnFilter");
 const filterInput     = document.getElementById("filterStatus");
+const sortSelect      = document.getElementById("sortOrder");
 const noSelection     = document.getElementById("noSelection");
 const ticketDetail    = document.getElementById("ticketDetail");
 const detailId        = document.getElementById("detailId");
@@ -35,6 +40,11 @@ const draftMeta       = document.getElementById("draftMeta");
 const errorBox        = document.getElementById("errorBox");
 const loadingSpinner  = document.getElementById("loadingSpinner");
 const providerBadge   = document.getElementById("providerBadge");
+const btnHandoffDraft    = document.getElementById("btnHandoffDraft");
+const handoffSection     = document.getElementById("handoffSection");
+const handoffDraftText   = document.getElementById("handoffDraftText");
+const btnCopyHandoff     = document.getElementById("btnCopyHandoff");
+const btnGoFirstResponse = document.getElementById("btnGoFirstResponse");
 const inquiryForm   = document.getElementById("inquiryForm");
 const formInquiry   = document.getElementById("formInquiry");
 const inquiryTypes  = document.getElementById("inquiryTypes");
@@ -42,6 +52,7 @@ const inquiryDone   = document.getElementById("inquiryDone");
 const doneTicketId  = document.getElementById("doneTicketId");
 const btnNewInquiry = document.getElementById("btnNewInquiry");
 const btnSubmitInq  = document.getElementById("btnSubmitInquiry");
+const metricsText   = document.getElementById("metricsText");
 
 // ── Utilities ──────────────────────────────────────────────────────────────
 function showError(msg) {
@@ -64,9 +75,95 @@ async function apiFetch(path, options = {}) {
   return res.json();
 }
 
+// ── 時間フォーマット ──────────────────────────────────────────────────────
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+/**
+ * ミリ秒を「○時間○分」形式に変換する。
+ * @param {number} ms 正の値を想定
+ * @returns {string}
+ */
+function formatDuration(ms) {
+  const totalMin = Math.floor(ms / 60000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h === 0) return `${m}分`;
+  return `${h}時間${m}分`;
+}
+
+/**
+ * ISO 8601 UTC 文字列を JST の「MM/DD（曜）HH:MM」形式にする。
+ * @param {string} isoStr
+ * @returns {string}
+ */
+function formatJST(isoStr) {
+  const d = new Date(isoStr);
+  const opts = { timeZone: "Asia/Tokyo", month: "2-digit", day: "2-digit",
+                 hour: "2-digit", minute: "2-digit", hour12: false };
+  // toLocaleString の出力を分解して曜日を挿入する
+  const parts = new Intl.DateTimeFormat("ja-JP", opts).formatToParts(d);
+  const get = (t) => parts.find(p => p.type === t)?.value ?? "";
+  const month = get("month");
+  const day   = get("day");
+  const hour  = get("hour");
+  const min   = get("minute");
+  // 曜日は Date を JST で直接計算する
+  const jstOffset = 9 * 60; // 分
+  const jstDate = new Date(d.getTime() + jstOffset * 60000);
+  const dow = WEEKDAYS[jstDate.getUTCDay()];
+  return `${month}/${day}（${dow}）${hour}:${min}`;
+}
+
+/**
+ * チケットの経過時間ラベルを生成する。
+ * @param {Object} ticket
+ * @returns {string}
+ */
+function elapsedLabel(ticket) {
+  const elapsed = Date.now() - new Date(ticket.created_at).getTime();
+  return "受付から " + formatDuration(elapsed);
+}
+
+/**
+ * チケットの残り/超過/返信済み時間ラベルを生成する。
+ * @param {Object} ticket
+ * @returns {string}
+ */
+function remainingLabel(ticket) {
+  const status = ticket.deadline_status;
+  if (!status || !ticket.due_at) return "";
+  if (status === "responded") {
+    if (ticket.first_response_at && ticket.created_at) {
+      const frt = new Date(ticket.first_response_at).getTime()
+                - new Date(ticket.created_at).getTime();
+      return "返信済み（FRT: " + formatDuration(frt) + "）";
+    }
+    return "返信済み";
+  }
+  const diff = new Date(ticket.due_at).getTime() - Date.now();
+  if (diff >= 0) {
+    return "残り " + formatDuration(diff);
+  } else {
+    return formatDuration(-diff) + "超過";
+  }
+}
+
+/**
+ * deadline_status に対応するバッジ { text, className } を返す。
+ * @param {string|undefined} status
+ * @returns {{ text: string, className: string }|null}
+ */
+function deadlineBadge(status) {
+  switch (status) {
+    case "warning":   return { text: "期限間近",  className: "dl-badge dl-badge-warning" };
+    case "overdue":   return { text: "期限超過",  className: "dl-badge dl-badge-overdue" };
+    case "responded": return { text: "返信済み",  className: "dl-badge dl-badge-responded" };
+    case "ok":        return { text: "対応中",    className: "dl-badge dl-badge-ok" };
+    default:          return null;
+  }
+}
+
 // ── Provider badge ─────────────────────────────────────────────────────────
-// GET /health/providers が返す、実際に動作中の接続先を表示する。
-// LLM と Embedding が同じ provider ならまとめて 1 つ、異なる場合は両方を表示する。
 function setProviderBadge(text, cssClass, title) {
   providerBadge.textContent = text;
   providerBadge.className = "badge " + cssClass;
@@ -109,7 +206,6 @@ async function loadProvider() {
       `埋め込み: ${embLabel} (${p.embedding.model || "—"})`,
       `ベクトルストア: ${providerDisplayName(p.vector_store.provider)}`,
     ].join("\n");
-    // mock が 1 つでも含まれる場合は、実環境ではないことが分かるよう mock の色にする
     const cssClass = (llm === "mock" || emb === "mock")
       ? "badge-mock"
       : providerBadgeClass(llm);
@@ -117,6 +213,53 @@ async function loadProvider() {
   } catch (_) {
     setProviderBadge("接続先を取得できません", "badge-other", "");
   }
+}
+
+// ── Metrics ────────────────────────────────────────────────────────────────
+async function loadMetrics() {
+  try {
+    const m = await apiFetch("/metrics/response-time");
+    const fmtMin = (min) => {
+      if (min == null) return "—";
+      const h = Math.floor(min / 60);
+      const rem = Math.round(min % 60);
+      return h > 0 ? `${h}時間${rem}分` : `${rem}分`;
+    };
+    const slText = m.sl_rate != null ? Math.round(m.sl_rate * 100) + "%" : "—";
+    metricsText.textContent =
+      `FRT 平均 ${fmtMin(m.frt_avg_minutes)} / SL ${slText} / 期限超過 ${m.overdue_open}件`;
+  } catch (_) {
+    metricsText.textContent = "集計を取得できません";
+  }
+}
+
+// ── Ticket sort ────────────────────────────────────────────────────────────
+/**
+ * loadedTickets を現在の sortOrder に従って複製してソートした配列を返す。
+ * 元の配列は破壊しない。
+ * @returns {Array<Object>}
+ */
+function sortedTickets() {
+  const arr = [...loadedTickets];
+  if (sortOrder === "deadline") {
+    arr.sort((a, b) => {
+      const aResponded = a.deadline_status === "responded";
+      const bResponded = b.deadline_status === "responded";
+      if (aResponded !== bResponded) return aResponded ? 1 : -1;
+      const aDue = a.due_at ? new Date(a.due_at).getTime() : Infinity;
+      const bDue = b.due_at ? new Date(b.due_at).getTime() : Infinity;
+      if (aDue !== bDue) return aDue - bDue;
+      return a.ticket_id < b.ticket_id ? -1 : a.ticket_id > b.ticket_id ? 1 : 0;
+    });
+  } else {
+    // created_at 降順
+    arr.sort((a, b) => {
+      const aT = new Date(a.created_at).getTime();
+      const bT = new Date(b.created_at).getTime();
+      return bT - aT;
+    });
+  }
+  return arr;
 }
 
 // ── Ticket list ────────────────────────────────────────────────────────────
@@ -128,6 +271,7 @@ async function loadTickets(reset = false) {
   if (reset) {
     ticketList.innerHTML = "";
     nextCursor = null;
+    loadedTickets = [];
   }
 
   const params = new URLSearchParams({ limit: "20" });
@@ -136,15 +280,16 @@ async function loadTickets(reset = false) {
 
   try {
     const data = await apiFetch("/tickets?" + params.toString());
-    if (reset && data.items.length === 0) {
-      const li = document.createElement("li");
-      li.className = "placeholder";
-      li.textContent = "チケットが見つかりません";
-      ticketList.appendChild(li);
-    }
-    data.items.forEach(renderTicketItem);
+    // キャッシュに追記
+    loadedTickets = loadedTickets.concat(data.items);
     nextCursor = data.next_cursor;
+
+    // ソート済みで全件再描画
+    renderTicketList();
     btnLoadMore.disabled = !nextCursor;
+
+    // 集計を更新
+    loadMetrics();
   } catch (e) {
     showError("チケット一覧の取得に失敗しました: " + e.message);
   } finally {
@@ -152,25 +297,83 @@ async function loadTickets(reset = false) {
   }
 }
 
+/**
+ * loadedTickets をソートして ticketList を全件再描画する。
+ * API は呼ばない（キャッシュのみ使用）。
+ */
+function renderTicketList() {
+  ticketList.innerHTML = "";
+  const tickets = sortedTickets();
+  if (tickets.length === 0) {
+    const li = document.createElement("li");
+    li.className = "placeholder";
+    li.textContent = "チケットが見つかりません";
+    ticketList.appendChild(li);
+    return;
+  }
+  tickets.forEach(renderTicketItem);
+  // 選択中のチケットのハイライトを復元する
+  if (currentTicketId) {
+    ticketList.querySelectorAll("li").forEach(li => {
+      li.classList.toggle("active", li.dataset.id === currentTicketId);
+    });
+  }
+}
+
 function renderTicketItem(ticket) {
   const li = document.createElement("li");
   li.dataset.id = ticket.ticket_id;
 
-  const idEl = document.createElement("div");
+  // ── 1行目: ID ＋ バッジ ──
+  const row1 = document.createElement("div");
+  row1.className = "t-row1";
+
+  const idEl = document.createElement("span");
   idEl.className = "t-id";
   idEl.textContent = ticket.ticket_id;
+  row1.appendChild(idEl);
 
+  const badge = deadlineBadge(ticket.deadline_status);
+  if (badge) {
+    const badgeEl = document.createElement("span");
+    badgeEl.className = badge.className;
+    badgeEl.textContent = badge.text;
+    row1.appendChild(badgeEl);
+  }
+
+  // ── 2行目: タイトル ──
   const titleEl = document.createElement("div");
   titleEl.className = "t-title";
   titleEl.textContent = ticket.title;
 
+  // ── 3行目: ステータス ──
   const statusEl = document.createElement("div");
   statusEl.className = "t-status";
   statusEl.textContent = ticket.status;
 
-  li.appendChild(idEl);
+  // ── 4行目: 経過時間 ──
+  const elapsedEl = document.createElement("div");
+  elapsedEl.className = "t-elapsed";
+  elapsedEl.textContent = elapsedLabel(ticket);
+
+  // ── 5行目: 期限 ──
+  const dueEl = document.createElement("div");
+  dueEl.className = "t-due";
+  if (ticket.due_at) {
+    dueEl.textContent = "期限 " + formatJST(ticket.due_at);
+  }
+
+  // ── 6行目: 残り / 超過 / 返信済み ──
+  const remainEl = document.createElement("div");
+  remainEl.className = "t-remain";
+  remainEl.textContent = remainingLabel(ticket);
+
+  li.appendChild(row1);
   li.appendChild(titleEl);
   li.appendChild(statusEl);
+  li.appendChild(elapsedEl);
+  li.appendChild(dueEl);
+  li.appendChild(remainEl);
 
   li.addEventListener("click", () => selectTicket(ticket));
   ticketList.appendChild(li);
@@ -191,7 +394,6 @@ function selectTicket(ticket) {
   detailId.textContent = ticket.ticket_id;
   detailStatus.textContent = ticket.status;
   detailTitle.textContent = ticket.title;
-  // 氏名・メール・注文番号は検索・回答案生成へ渡さない。表示のみ（textContent）
   detailMeta.textContent = [
     "お客様: " + (ticket.customer_name || "—"),
     "商品: " + (ticket.product_name || "—"),
@@ -200,16 +402,117 @@ function selectTicket(ticket) {
   ].join(" | ");
   detailDesc.textContent = ticket.description;
 
+  // 一次返信下書きボタンのスタイルを切り替える
+  if (ticket.handling_type === "専門部署へ引き継ぎ") {
+    btnHandoffDraft.className = "btn-primary";
+  } else {
+    btnHandoffDraft.className = "btn-secondary";
+  }
+
+  // 初回返信セクションを更新する
+  renderFirstResponseSection(ticket);
+
   // Reset RAG sections
   searchResults.classList.add("hidden");
   draftSection.classList.add("hidden");
+  handoffSection.classList.add("hidden");
   searchList.innerHTML = "";
   citationList.innerHTML = "";
   draftText.value = "";
   draftMeta.textContent = "";
+  handoffDraftText.value = "";
 
   noSelection.classList.add("hidden");
   ticketDetail.classList.remove("hidden");
+}
+
+// ── First response ─────────────────────────────────────────────────────────
+/**
+ * チケット詳細の「初回返信を記録」セクションを描画 / 更新する。
+ * @param {Object} ticket
+ */
+function renderFirstResponseSection(ticket) {
+  // 既存のセクションがあれば差し替え、なければ action-row の直前に挿入する
+  let section = document.getElementById("firstResponseSection");
+  if (!section) {
+    section = document.createElement("div");
+    section.id = "firstResponseSection";
+    section.className = "first-response-section";
+    // action-row の直前に挿入する
+    const actionRow = ticketDetail.querySelector(".action-row");
+    ticketDetail.insertBefore(section, actionRow);
+  }
+  // 中身をクリアして再構築（textContent のみ使用）
+  section.textContent = "";
+
+  if (ticket.deadline_status === "responded") {
+    // 返信済み表示
+    const msg = document.createElement("span");
+    msg.className = "frt-done";
+    if (ticket.first_response_at) {
+      const d = new Date(ticket.first_response_at);
+      const jstOffset = 9 * 60;
+      const jstDate = new Date(d.getTime() + jstOffset * 60000);
+      const mo = String(jstDate.getUTCMonth() + 1).padStart(2, "0");
+      const dy = String(jstDate.getUTCDate()).padStart(2, "0");
+      const hh = String(jstDate.getUTCHours()).padStart(2, "0");
+      const mm = String(jstDate.getUTCMinutes()).padStart(2, "0");
+      msg.textContent = `返信済み ${mo}/${dy} ${hh}:${mm}`;
+    } else {
+      msg.textContent = "返信済み";
+    }
+    section.appendChild(msg);
+    return;
+  }
+
+  // 未記録: select ＋ ボタン
+  const label = document.createElement("label");
+  label.textContent = "返信種類: ";
+  label.htmlFor = "frtTypeSelect";
+
+  const sel = document.createElement("select");
+  sel.id = "frtTypeSelect";
+  sel.className = "frt-select";
+  [["primary", "一次返信"], ["answer", "回答"]].forEach(([val, text]) => {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = text;
+    sel.appendChild(opt);
+  });
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn-secondary frt-btn";
+  btn.textContent = "初回返信を記録";
+  btn.addEventListener("click", async () => {
+    const responseType = sel.value;
+    const ok = confirm(`「${sel.options[sel.selectedIndex].textContent}」として初回返信を記録しますか？`);
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      const result = await apiFetch(`/tickets/${ticket.ticket_id}/first-response`, {
+        method: "POST",
+        body: JSON.stringify({ response_type: responseType }),
+      });
+      // キャッシュのチケットを更新する
+      const idx = loadedTickets.findIndex(t => t.ticket_id === ticket.ticket_id);
+      if (idx !== -1) {
+        loadedTickets[idx] = { ...loadedTickets[idx], ...result,
+          deadline_status: "responded" };
+        // 一覧のバッジも更新する
+        renderTicketList();
+        // 詳細セクションも更新する
+        renderFirstResponseSection(loadedTickets[idx]);
+      }
+    } catch (e) {
+      showError("初回返信の記録に失敗しました: " + e.message);
+      btn.disabled = false;
+    }
+  });
+
+  section.appendChild(label);
+  section.appendChild(sel);
+  section.appendChild(btn);
 }
 
 // ── Knowledge search ───────────────────────────────────────────────────────
@@ -221,7 +524,6 @@ btnSearch.addEventListener("click", async () => {
 
   try {
     const ticket = await apiFetch("/tickets/" + currentTicketId);
-    // 検索Queryは お問い合わせ種類・商品名・問い合わせ内容 に限定する（個人情報は送らない）
     const query = [ticket.inquiry_type, ticket.product_name, ticket.description]
       .filter(Boolean)
       .join(" ");
@@ -334,6 +636,49 @@ function renderSuggestion(suggestion) {
   box.classList.remove("hidden");
 }
 
+// ── Handoff draft ──────────────────────────────────────────────────────────
+btnHandoffDraft.addEventListener("click", async () => {
+  if (!currentTicketId) return;
+  clearError();
+  showLoading();
+  handoffSection.classList.add("hidden");
+
+  try {
+    const data = await apiFetch("/tickets/" + currentTicketId + "/handoff-draft");
+    handoffDraftText.value = data.draft_text || "";
+    handoffSection.classList.remove("hidden");
+  } catch (e) {
+    showError("一次返信の下書き生成に失敗しました: " + e.message);
+  } finally {
+    hideLoading();
+  }
+});
+
+btnCopyHandoff.addEventListener("click", () => {
+  const text = handoffDraftText.value;
+  if (!text) return;
+  navigator.clipboard.writeText(text).catch(() => {
+    showError("クリップボードへのコピーに失敗しました");
+  });
+});
+
+btnGoFirstResponse.addEventListener("click", () => {
+  const section = document.getElementById("firstResponseSection");
+  if (!section) return;
+  const sel = section.querySelector("#frtTypeSelect");
+  if (sel) {
+    // 「一次返信」オプションを選択する
+    for (let i = 0; i < sel.options.length; i++) {
+      if (sel.options[i].value === "primary") {
+        sel.selectedIndex = i;
+        break;
+      }
+    }
+  }
+  section.scrollIntoView({ behavior: "smooth", block: "center" });
+  section.focus();
+});
+
 // ── Inquiry form ───────────────────────────────────────────────────────────
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -402,7 +747,6 @@ formInquiry.addEventListener("submit", async e => {
   }
 
   const photo = document.getElementById("fPhoto");
-  // 受付番号・作成日時・ステータスはBackendが決定する。Browserからは送らない
   const payload = {
     customer_name: document.getElementById("fName").value.trim(),
     customer_email: document.getElementById("fEmail").value.trim(),
@@ -416,7 +760,7 @@ formInquiry.addEventListener("submit", async e => {
   btnSubmitInq.disabled = true;
   try {
     const ticket = await apiFetch("/tickets", { method: "POST", body: JSON.stringify(payload) });
-    doneTicketId.textContent = ticket.ticket_id;  // textContent: XSS防止
+    doneTicketId.textContent = ticket.ticket_id;
     formInquiry.classList.add("hidden");
     inquiryDone.classList.remove("hidden");
     loadTickets(true);
@@ -437,6 +781,19 @@ filterInput.addEventListener("keydown", e => {
 });
 
 btnLoadMore.addEventListener("click", () => loadTickets(false));
+
+// ── Sort ───────────────────────────────────────────────────────────────────
+sortSelect.addEventListener("change", () => {
+  sortOrder = sortSelect.value;
+  renderTicketList();
+});
+
+// ── Auto-refresh (1 分ごとに時間表示を再描画) ──────────────────────────────
+setInterval(() => {
+  if (loadedTickets.length > 0) {
+    renderTicketList();
+  }
+}, 60000);
 
 // ── Init ───────────────────────────────────────────────────────────────────
 loadProvider();
