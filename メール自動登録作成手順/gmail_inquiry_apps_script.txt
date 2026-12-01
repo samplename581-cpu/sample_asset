@@ -15,9 +15,9 @@ const CONFIG = {
   // テスト時は空欄でOK
   SENDER_EMAIL: "",
 
-  INTERVAL: 5,
+  INTERVAL: 1,
   AUTO_SORT: false, // 担当者の入力中に行を移動させない
-  WAIT_WARNING_HOURS: 6,
+  WAIT_WARNING_HOURS: 12,
   WAIT_CRITICAL_HOURS: 24,
   TIMEZONE: "Asia/Tokyo"
 };
@@ -49,11 +49,17 @@ const HEADERS = [
   "添付画像",
   "メールID", // P: 非表示のまま維持
   "対応待ち時間", // Q
-  "元メール" // R
+  "元メール", // R
+  "優先順位（自動）" // S: 並べ替え・行の色分け用、非表示
 ];
 
-const COL = { IMAGE: 15, MAIL_ID: 16, WAIT: 17, MAIL_LINK: 18 };
+const COL = { IMAGE: 15, MAIL_ID: 16, WAIT: 17, MAIL_LINK: 18, PRIORITY: 19 };
 const WAIT_FORMULA = '=IF(RC1="","",IF(RC12="完了","対応済み",IF(OR(NOT(ISNUMBER(RC2)),RC2<=0),"日時要確認",MAX(0,NOW()-RC2))))';
+// 優先順位：高または24時間以上=3、中または12時間以上=2、その他=1、完了=0。
+// 判定は色分けとソートで共通。日時不明は時間による加点をしない。
+const PRIORITY_FORMULA = '=IF(RC1="","",IF(RC12="完了",0,IF(OR(RC9="高",AND(ISNUMBER(RC17),RC17>=' +
+  (CONFIG.WAIT_CRITICAL_HOURS / 24) + ')),3,IF(OR(RC9="中",AND(ISNUMBER(RC17),RC17>=' +
+  (CONFIG.WAIT_WARNING_HOURS / 24) + ')),2,1))))';
 const WAIT_FORMAT = '[h]"時間"mm"分"';
 const IMAGE_TYPES = {
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
@@ -232,7 +238,8 @@ function importGmailToSheet() {
               "添付確認中（残る場合は元メールを確認）", // O 添付画像
               safeText(messageId), // P メールID
               "",          // Q 対応待ち時間（数式）
-              ""           // R 元メール
+              "",          // R 元メール
+              ""           // S 優先順位（自動）
             ];
 
             const rowNumber = sheet.getLastRow() + 1;
@@ -594,6 +601,8 @@ function setWaitingTime(sheet, rowNumber) {
   sheet.getRange(rowNumber, COL.WAIT)
     .setNumberFormat(WAIT_FORMAT)
     .setFormulaR1C1(WAIT_FORMULA);
+  sheet.getRange(rowNumber, COL.PRIORITY)
+    .setNumberFormat("0").setFormulaR1C1(PRIORITY_FORMULA);
 }
 
 function setOriginalMailLink(cell, thread) {
@@ -608,9 +617,11 @@ function writeWaitingFormulas(sheet, rows) {
   const formulas = rows.map(row => [row[0] ? WAIT_FORMULA : ""]);
   sheet.getRange(2, COL.WAIT, rows.length, 1)
     .setNumberFormat(WAIT_FORMAT).setFormulasR1C1(formulas);
+  sheet.getRange(2, COL.PRIORITY, rows.length, 1)
+    .setNumberFormat("0").setFormulasR1C1(rows.map(row => [row[0] ? PRIORITY_FORMULA : ""]));
 }
 
-// 更新時に既存行のQ・R列も設定する。既存のA～P列は書き換えない。
+// 更新時に既存行のQ・R・S列も設定する。既存のA～P列は書き換えない。
 function initializeExtraColumns(sheet) {
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
@@ -658,58 +669,40 @@ function applyDropdowns(sheet, startRow, rowCount) {
 
 
 /* ========================================
-   緊急度・ステータスの色分け
+   緊急度・経過時間による行全体の色分け
 ======================================== */
 
 function applyColors(sheet) {
+  const rowRange = sheet.getRange(2, 1, sheet.getMaxRows() - 1, COL.MAIL_LINK);
 
-  const priorityRange = sheet.getRange("I2:I");
-  const statusRange = sheet.getRange("L2:L");
+  // 旧版のI・L・Q列の色分け、および本版で作成した行の色分けを置き換える。
+  const otherRules = sheet.getConditionalFormatRules().filter(rule => {
+    const ranges = rule.getRanges();
+    if (ranges.length !== 1) return true;
+    const range = ranges[0];
+    if (range.getRow() === 2 && range.getNumColumns() === 1 &&
+        [9, 12, COL.WAIT].includes(range.getColumn())) return false;
+    if (range.getRow() === 2 && range.getColumn() === 1 &&
+        range.getNumColumns() === COL.MAIL_LINK) {
+      const condition = rule.getBooleanCondition();
+      if (condition && condition.getCriteriaValues().some(value =>
+          typeof value === "string" && /^=AND\(\$A2<>"",\$S2=[0-3]\)$/.test(value))) return false;
+    }
+    return true;
+  });
 
+  // 全行で同じ優先順位を利用する。完了行は最優先で灰色。
   const settings = [
-    ["高", "#f4cccc", priorityRange],
-    ["中", "#fff2cc", priorityRange],
-    ["低", "#d9ead3", priorityRange],
-
-    ["未対応", "#f4cccc", statusRange],
-    ["対応中", "#fff2cc", statusRange],
-    ["完了", "#d9ead3", statusRange]
+    [0, "#e7e6e6"], // 完了
+    [3, "#f4cccc"], // 高または24時間以上
+    [2, "#fff2cc"], // 中または12時間以上（高の条件なし）
+    [1, "#d9ead3"]  // 低・空欄・その他
   ];
-
-  // 緊急度・ステータス以外の既存ルールを保持
-  const rules = sheet.getConditionalFormatRules()
-    .filter(rule =>
-      !rule.getRanges().some(range =>
-        range.getNumColumns() === 1 &&
-        [9, 12, COL.WAIT].includes(range.getColumn())
-      )
-    );
-
-  settings.forEach(([text, color, range]) => {
-
-    rules.push(
-      SpreadsheetApp.newConditionalFormatRule()
-        .whenTextEqualTo(text)
-        .setBackground(color)
-        .setRanges([range])
-        .build()
-    );
-  });
-
-  const waitRange = sheet.getRange("Q2:Q");
-  const warning = CONFIG.WAIT_WARNING_HOURS / 24;
-  const critical = CONFIG.WAIT_CRITICAL_HOURS / 24;
-  const waitRules = [
-    ['=AND(ISNUMBER($Q2),$Q2>=' + critical + ')', "#f4cccc"],
-    ['=AND(ISNUMBER($Q2),$Q2>=' + warning + ',$Q2<' + critical + ')', "#fff2cc"],
-    ['=$Q2="対応済み"', "#d9ead3"],
-    ['=$Q2="日時要確認"', "#fff2cc"]
-  ];
-  waitRules.forEach(([formula, color]) => {
-    rules.push(SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied(formula).setBackground(color).setRanges([waitRange]).build());
-  });
-  sheet.setConditionalFormatRules(rules);
+  const rules = settings.map(([rank, color]) =>
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied('=AND($A2<>"",$S2=' + rank + ')')
+      .setBackground(color).setRanges([rowRange]).build());
+  sheet.setConditionalFormatRules(rules.concat(otherRules));
 }
 
 
@@ -742,7 +735,7 @@ function initializeMainSheet(sheet) {
       }
     }
 
-    // O～R列に別用途のデータがあれば上書きしない。
+    // O～S列に別用途のデータがあれば上書きしない。
     for (let i = 14; i < HEADERS.length; i++) {
 
       if (existing[i] && existing[i] !== HEADERS[i]) {
@@ -782,7 +775,7 @@ function initializeMainSheet(sheet) {
     110, 115, 120, 220,
     110, 220, 400, 160,
     75, 170, 190, 100,
-    100, 300, 250, 150, 145, 125
+    100, 300, 250, 150, 145, 125, 100
   ];
 
   widths.forEach((width, index) => {
@@ -806,6 +799,7 @@ function initializeMainSheet(sheet) {
   // 既存のメールID列はそのまま非表示。新規のQ・R列を表示。
   sheet.hideColumns(COL.MAIL_ID);
   sheet.showColumns(COL.WAIT, 2);
+  sheet.hideColumns(COL.PRIORITY);
   initializeExtraColumns(sheet);
 
   updateFilter(sheet);
@@ -845,11 +839,36 @@ function sortRows(sheet, ascending) {
     column: 2,
     ascending: ascending
   });
-  // 並べ替え後も必ず同じ行のB列・L列を参照する。
+  // 並べ替え後も待ち時間と優先順位が同じ行を参照するよう再設定する。
   SpreadsheetApp.flush();
   writeWaitingFormulas(sheet, sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues());
 }
 
+
+// 優先順位の高い順。同じ順位は受付日時の古い順。
+// 完了は優先順位0として最後にまとめる。手動操作時のみ実行する。
+function sortByPriority() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getSpreadsheet().getSheetByName(CONFIG.SHEET_NAME);
+    validateHeaders(sheet);
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 2) return;
+    const count = lastRow - 1;
+    writeWaitingFormulas(sheet, sheet.getRange(2, 1, count, 1).getDisplayValues());
+    SpreadsheetApp.flush();
+    sheet.getRange(2, 1, count, HEADERS.length).sort([
+      { column: COL.PRIORITY, ascending: false },
+      { column: 2, ascending: true }
+    ]);
+    SpreadsheetApp.flush();
+    writeWaitingFormulas(sheet, sheet.getRange(2, 1, count, 1).getDisplayValues());
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+}
 
 function sortNewest() {
   manualSort(false);
@@ -874,6 +893,7 @@ function manualSort(ascending) {
 
     validateHeaders(sheet);
     sortRows(sheet, ascending);
+    SpreadsheetApp.flush();
 
   } finally {
     lock.releaseLock();
@@ -1118,7 +1138,7 @@ function setupTrigger() {
         ScriptApp.deleteTrigger(trigger)
       );
 
-    // 5分ごとの自動実行
+    // 1分ごとの自動実行（CONFIG.INTERVALに従う）
     ScriptApp.newTrigger("importGmailToSheet")
       .timeBased()
       .everyMinutes(CONFIG.INTERVAL)
@@ -1162,6 +1182,7 @@ function onOpen() {
       "受付日時：古い順",
       "sortOldest"
     )
+    .addItem("優先順位：高い順（緊急度・経過時間）", "sortByPriority")
     .addSeparator()
     .addItem(
       "初期設定・自動実行設定",
