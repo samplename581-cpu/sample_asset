@@ -132,18 +132,12 @@ def main() -> None:
     vectors = embedding.encode_passages(texts)  # (n, dim)
     logger.info("Vectors shape: %s dtype: %s", vectors.shape, vectors.dtype)
 
-    # Write to tmp directory, then atomically replace entire index directory.
-    # Strategy: write to <index_dir>.new/, then rename into place.
-    parent = index_dir.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    new_dir = parent / f"{index_dir.name}.new"
-    old_dir = parent / f"{index_dir.name}.old"
-
-    # Clean up any leftover temp dirs from a previous failed run
-    shutil.rmtree(new_dir, ignore_errors=True)
-    shutil.rmtree(old_dir, ignore_errors=True)
-
-    new_dir.mkdir(parents=True)
+    # Write directly to index_dir to avoid Windows rename PermissionError.
+    # On Windows, os.rename fails even after chromadb closes its SQLite handle,
+    # so we clear the old directory in-place and write fresh files directly.
+    shutil.rmtree(index_dir, ignore_errors=True)
+    index_dir.mkdir(parents=True)
+    new_dir = index_dir  # write directly to the final location
 
     try:
         # chunks.json
@@ -235,19 +229,13 @@ def main() -> None:
             # atomic swapの前にChromaのfile handleを解放する。
             chroma_client.close()
 
-        # Atomic directory swap: rename current -> old, new -> current, remove old
-        if index_dir.exists():
-            index_dir.rename(old_dir)
-        new_dir.rename(index_dir)
-        shutil.rmtree(old_dir, ignore_errors=True)
-
         logger.info("Index written to %s", index_dir)
         logger.info("  chunks   : %d", len(all_chunks))
         logger.info("  dimension: %d", embedding.dimension)
         logger.info("  provider : %s / %s", embedding.provider_name, embedding.model_name)
 
     except Exception:
-        shutil.rmtree(new_dir, ignore_errors=True)
+        shutil.rmtree(index_dir, ignore_errors=True)
         raise
 
 
