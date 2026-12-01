@@ -92,6 +92,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("SEED_DATA_DIR", str(seed_dir))
     monkeypatch.setenv("RUNTIME_DATA_DIR", str(runtime_dir))
     monkeypatch.setenv("INDEX_DIR", str(index_dir))
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "mock")
     monkeypatch.setenv("EMBEDDING_DIMENSION", str(dim))
 
     # Re-import app after env overrides
@@ -119,6 +121,16 @@ def test_ready(client: TestClient) -> None:
     data = res.json()
     assert data["status"] == "ready"
     assert data["checks"]["seed_tickets"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/", "/index.html", "/faq.html", "/app.js", "/faq.js", "/style.css"],
+)
+def test_frontend_resources_are_not_cached(client: TestClient, path: str) -> None:
+    res = client.get(path)
+    assert res.status_code == 200
+    assert res.headers["Cache-Control"] == "no-store"
 
 
 def test_masters(client: TestClient) -> None:

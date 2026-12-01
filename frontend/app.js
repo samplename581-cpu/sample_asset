@@ -220,6 +220,7 @@ async function loadProvider() {
 
 // ── Metrics ────────────────────────────────────────────────────────────────
 async function loadMetrics() {
+  if (!metricsText) return;
   try {
     const m = await apiFetch("/metrics/response-time");
     const fmtMin = (min) => {
@@ -435,10 +436,12 @@ function selectTicket(ticket) {
   detailDesc.textContent = ticket.description;
 
   // 一次返信下書きボタンのスタイルを切り替える
-  if (ticket.handling_type === "専門部署へ引き継ぎ") {
-    btnHandoffDraft.className = "btn-primary";
-  } else {
-    btnHandoffDraft.className = "btn-secondary";
+  if (btnHandoffDraft) {
+    if (ticket.handling_type === "専門部署へ引き継ぎ") {
+      btnHandoffDraft.className = "btn-primary";
+    } else {
+      btnHandoffDraft.className = "btn-secondary";
+    }
   }
 
   // 初回返信セクションを更新する
@@ -447,12 +450,12 @@ function selectTicket(ticket) {
   // Reset RAG sections
   searchResults.classList.add("hidden");
   draftSection.classList.add("hidden");
-  handoffSection.classList.add("hidden");
+  if (handoffSection) handoffSection.classList.add("hidden");
   searchList.innerHTML = "";
   citationList.innerHTML = "";
   draftText.value = "";
   draftMeta.textContent = "";
-  handoffDraftText.value = "";
+  if (handoffDraftText) handoffDraftText.value = "";
 
   noSelection.classList.add("hidden");
   ticketDetail.classList.remove("hidden");
@@ -669,47 +672,57 @@ function renderSuggestion(suggestion) {
 }
 
 // ── Handoff draft ──────────────────────────────────────────────────────────
-btnHandoffDraft.addEventListener("click", async () => {
-  if (!currentTicketId) return;
-  clearError();
-  showLoading();
-  handoffSection.classList.add("hidden");
+function bindHandoffControls() {
+  if (
+    !btnHandoffDraft ||
+    !handoffSection ||
+    !handoffDraftText ||
+    !btnCopyHandoff ||
+    !btnGoFirstResponse
+  ) return;
 
-  try {
-    const data = await apiFetch("/tickets/" + currentTicketId + "/handoff-draft");
-    handoffDraftText.value = data.draft_text || "";
-    handoffSection.classList.remove("hidden");
-  } catch (e) {
-    showError("一次返信の下書き生成に失敗しました: " + e.message);
-  } finally {
-    hideLoading();
-  }
-});
+  btnHandoffDraft.addEventListener("click", async () => {
+    if (!currentTicketId) return;
+    clearError();
+    showLoading();
+    handoffSection.classList.add("hidden");
 
-btnCopyHandoff.addEventListener("click", () => {
-  const text = handoffDraftText.value;
-  if (!text) return;
-  navigator.clipboard.writeText(text).catch(() => {
-    showError("クリップボードへのコピーに失敗しました");
+    try {
+      const data = await apiFetch("/tickets/" + currentTicketId + "/handoff-draft");
+      handoffDraftText.value = data.draft_text || "";
+      handoffSection.classList.remove("hidden");
+    } catch (e) {
+      showError("一次返信の下書き生成に失敗しました: " + e.message);
+    } finally {
+      hideLoading();
+    }
   });
-});
 
-btnGoFirstResponse.addEventListener("click", () => {
-  const section = document.getElementById("firstResponseSection");
-  if (!section) return;
-  const sel = section.querySelector("#frtTypeSelect");
-  if (sel) {
-    // 「一次返信」オプションを選択する
-    for (let i = 0; i < sel.options.length; i++) {
-      if (sel.options[i].value === "primary") {
-        sel.selectedIndex = i;
-        break;
+  btnCopyHandoff.addEventListener("click", () => {
+    const text = handoffDraftText.value;
+    if (!text) return;
+    navigator.clipboard.writeText(text).catch(() => {
+      showError("クリップボードへのコピーに失敗しました");
+    });
+  });
+
+  btnGoFirstResponse.addEventListener("click", () => {
+    const section = document.getElementById("firstResponseSection");
+    if (!section) return;
+    const sel = section.querySelector("#frtTypeSelect");
+    if (sel) {
+      // 「一次返信」オプションを選択する
+      for (let i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === "primary") {
+          sel.selectedIndex = i;
+          break;
+        }
       }
     }
-  }
-  section.scrollIntoView({ behavior: "smooth", block: "center" });
-  section.focus();
-});
+    section.scrollIntoView({ behavior: "smooth", block: "center" });
+    section.focus();
+  });
+}
 
 // ── Inquiry form ───────────────────────────────────────────────────────────
 
@@ -804,58 +817,71 @@ formInquiry.addEventListener("submit", async e => {
 });
 
 // ── Reply ──────────────────────────────────────────────────────────────────
-btnReply.addEventListener("click", async () => {
-  if (!currentTicketId) return;
-  const body = draftText.value.trim();
-  if (!body) {
-    showError("送信する回答文が空です");
-    return;
-  }
+function bindReplyControl() {
+  if (!btnReply || !replyDone) return;
 
-  if (!confirm("この回答文を顧客へメールで送信します。よろしいですか？")) return;
+  btnReply.addEventListener("click", async () => {
+    if (!currentTicketId) return;
+    const body = draftText.value.trim();
+    if (!body) {
+      showError("送信する回答文が空です");
+      return;
+    }
 
-  clearError();
-  btnReply.disabled = true;
-  replyDone.classList.add("hidden");
+    if (!confirm("この回答文を顧客へメールで送信します。よろしいですか？")) return;
 
-  try {
-    await apiFetch("/tickets/" + currentTicketId + "/reply", {
-      method: "POST",
-      body: JSON.stringify({ body }),
-    });
-    replyDone.classList.remove("hidden");
-  } catch (e) {
-    showError("メール送信に失敗しました: " + e.message);
-  } finally {
-    btnReply.disabled = false;
-  }
-});
+    clearError();
+    btnReply.disabled = true;
+    replyDone.classList.add("hidden");
+
+    try {
+      await apiFetch("/tickets/" + currentTicketId + "/reply", {
+        method: "POST",
+        body: JSON.stringify({ body }),
+      });
+      replyDone.classList.remove("hidden");
+    } catch (e) {
+      showError("メール送信に失敗しました: " + e.message);
+    } finally {
+      btnReply.disabled = false;
+    }
+  });
+}
 
 // ── Filter ─────────────────────────────────────────────────────────────────
-btnFilter.addEventListener("click", () => {
-  filterKeyword = filterInput.value.trim();
-  applyFilters();
-});
-filterInput.addEventListener("keydown", e => {
-  if (e.key === "Enter") btnFilter.click();
-});
-// キーワード入力中はリアルタイムにフィルタ
-filterInput.addEventListener("input", () => {
-  filterKeyword = filterInput.value.trim();
-  applyFilters();
-});
-// ステータスチェックボックス変更時に即時フィルタ
-statusCheckboxes.forEach(cb => {
-  cb.addEventListener("change", applyFilters);
-});
+function bindFilterControls() {
+  if (btnFilter && filterInput) {
+    btnFilter.addEventListener("click", () => {
+      filterKeyword = filterInput.value.trim();
+      applyFilters();
+    });
+    filterInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") btnFilter.click();
+    });
+    // キーワード入力中はリアルタイムにフィルタ
+    filterInput.addEventListener("input", () => {
+      filterKeyword = filterInput.value.trim();
+      applyFilters();
+    });
+  }
+
+  // ステータスチェックボックス変更時に即時フィルタ
+  statusCheckboxes.forEach(cb => {
+    cb.addEventListener("change", applyFilters);
+  });
+}
 
 btnLoadMore.addEventListener("click", () => loadTickets(false));
 
 // ── Sort ───────────────────────────────────────────────────────────────────
-sortSelect.addEventListener("change", () => {
-  sortOrder = sortSelect.value;
-  renderTicketList();
-});
+function bindSortControl() {
+  if (!sortSelect) return;
+
+  sortSelect.addEventListener("change", () => {
+    sortOrder = sortSelect.value;
+    renderTicketList();
+  });
+}
 
 // ── Auto-refresh (1 分ごとに時間表示を再描画) ──────────────────────────────
 setInterval(() => {
@@ -865,6 +891,14 @@ setInterval(() => {
 }, 60000);
 
 // ── Init ───────────────────────────────────────────────────────────────────
-loadProvider();
-loadTickets(true);
-loadInquiryTypes();
+function initialize() {
+  bindHandoffControls();
+  bindReplyControl();
+  bindFilterControls();
+  bindSortControl();
+  loadProvider();
+  loadTickets(true);
+  loadInquiryTypes();
+}
+
+document.addEventListener("DOMContentLoaded", initialize, { once: true });

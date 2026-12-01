@@ -256,6 +256,23 @@ app.add_middleware(
 )
 
 
+_FRONTEND_RESOURCE_SUFFIXES = (".html", ".js", ".css")
+
+
+def _is_frontend_resource(path: str) -> bool:
+    """Return whether *path* is a browser entry point or a static UI asset."""
+    return path == "/" or path.lower().endswith(_FRONTEND_RESOURCE_SUFFIXES)
+
+
+@app.middleware("http")
+async def frontend_cache_control_middleware(request: Request, call_next: Any) -> Response:
+    """Prevent mixed frontend versions after deployments and branch switches."""
+    response: Response = await call_next(request)
+    if _is_frontend_resource(request.url.path):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 # Request ID and Structured Logging Middleware
 @app.middleware("http")
 async def logging_and_request_id_middleware(request: Request, call_next: Any) -> Response:

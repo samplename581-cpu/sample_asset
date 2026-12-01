@@ -24,8 +24,6 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel
 
-from helpdesk.config import get_settings
-
 logger = logging.getLogger("helpdesk")
 
 router = APIRouter(tags=["faq"])
