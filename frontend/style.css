@@ -2,7 +2,7 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
   --bg: #f0fafa; --surface: #ffffff; --border: #b2dbd9; --border-soft: #d6f0ef;
-  --text: #0d2626; --sub: #2e6b69; --accent: #009e96; --accent-hover: #00817a; --accent-weak: #d4f2f1; --accent-line: #7dd4d1;
+  --text: #0d2626; --sub: #2e6b69; --brand: #009e96; --accent: #007a73; --accent-hover: #00645e; --accent-weak: #e3f6f5; --accent-line: #7dd4d1;
 }
 body { font-family: "Noto Sans JP", -apple-system, "Segoe UI", system-ui, sans-serif; font-size: 14px;
        line-height: 1.6; color: var(--text); background: var(--bg); }
@@ -14,7 +14,7 @@ textarea { font-family: inherit; }
 
 /* ---- topbar ---- */
 .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-          padding: 10px 24px; background: var(--accent); border-bottom: none; }
+          padding: 10px 24px; background: var(--brand); border-bottom: none; }
 .app-title { font-weight: 700; font-size: 17px; color: #fff; }
 .topbar-right { display: flex; align-items: center; gap: 16px; }
 .provider { font-size: 13px; color: rgba(255,255,255,0.85); }
@@ -24,11 +24,14 @@ textarea { font-family: inherit; }
 .btn-primary { min-height: 40px; padding: 0 18px; background: var(--accent); color: #fff; border: none;
                border-radius: 8px; font-size: 14px; font-weight: 500; }
 .btn-primary:hover { background: var(--accent-hover); }
-.btn-primary:disabled { background: #6ececa; cursor: default; }
+.btn-primary:disabled { background: var(--border-soft); color: var(--sub); cursor: default; }
 .btn-large { min-height: 44px; padding: 0 22px; font-size: 15px; }
-.btn-secondary { min-height: 40px; padding: 0 16px; background: rgba(255,255,255,0.15); color: #fff;
-                 border: 1px solid rgba(255,255,255,0.5); border-radius: 8px; font-size: 14px; }
-.btn-secondary:hover { background: rgba(255,255,255,0.28); }
+.btn-secondary { min-height: 40px; padding: 0 16px; background: var(--surface); color: var(--text);
+                 border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+.btn-secondary:hover { background: var(--accent-weak); }
+/* 上の帯（緑）の中のボタンだけ白い文字にする */
+.topbar .btn-secondary { background: rgba(255,255,255,0.15); color: #fff; border-color: rgba(255,255,255,0.5); }
+.topbar .btn-secondary:hover { background: rgba(255,255,255,0.28); }
 .btn-outline { min-height: 40px; padding: 0 16px; margin-left: auto; background: var(--surface); color: var(--accent);
                border: 1px solid var(--accent); border-radius: 8px; font-size: 14px; font-weight: 500; }
 .btn-outline:disabled { color: var(--sub); border-color: var(--border); background: #f3f4f6; cursor: default; }
