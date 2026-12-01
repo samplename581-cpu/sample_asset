@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
+from pydantic import BaseModel, Field
 
 from helpdesk.api.masters import read_master
 from helpdesk.config import Settings, get_settings
 from helpdesk.domain.errors import NotFoundError, ValidationError
 from helpdesk.domain.models import Ticket, TicketCreate, TicketPage, TicketUpdate
+from helpdesk.services.email_service import EmailService
 from helpdesk.services.ticket_service import TicketService
 
 _TICKET_ID_PATH = Path(
@@ -79,3 +81,38 @@ def update_ticket(
     # Accept application/merge-patch+json or application/json
     service = get_ticket_service(request)
     return service.update_ticket(ticket_id, data)
+
+
+class ReplyRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    subject: str = Field(min_length=1, max_length=200, default="お問い合わせへの回答")
+    body: str = Field(min_length=1, max_length=10000)
+
+
+class ReplyResponse(BaseModel):
+    sent: bool
+    to: str
+
+
+@router.post("/{ticket_id}/reply", response_model=ReplyResponse, status_code=status.HTTP_200_OK)
+def reply_ticket(
+    data: ReplyRequest,
+    request: Request,
+    ticket_id: str = _TICKET_ID_PATH,
+    settings: Settings = Depends(get_settings),
+) -> ReplyResponse:
+    """Send a plain-text reply email to the customer for the given ticket."""
+    ticket_service = get_ticket_service(request)
+    ticket = ticket_service.get_ticket(ticket_id)
+
+    if not ticket.customer_email:
+        raise ValidationError("このチケットには顧客メールアドレスが登録されていません")
+
+    email_service = EmailService(settings)
+    email_service.send_reply(
+        to_address=ticket.customer_email,
+        subject=data.subject,
+        body=data.body,
+    )
+    return ReplyResponse(sent=True, to=ticket.customer_email)

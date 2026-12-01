@@ -21,7 +21,14 @@ textarea { font-family: inherit; font-size: 13px; }
 /* ---- left pane ---- */
 .pane-left { background: #fff; border-right: 1px solid #e5e7eb;
              display: flex; flex-direction: column; overflow: hidden; }
-.filter-row { display: flex; gap: 6px; padding: 10px; border-bottom: 1px solid #e5e7eb; }
+.status-filter-row { display: flex; gap: 4px; padding: 8px 10px 6px;
+                     border-bottom: 1px solid #e5e7eb; flex-wrap: wrap; }
+.status-cb { display: flex; align-items: center; gap: 4px; padding: 3px 8px;
+             border: 1px solid #d1d5db; border-radius: 999px; background: #f3f4f6;
+             cursor: pointer; font-size: 12px; user-select: none; }
+.status-cb input { accent-color: #3b82f6; cursor: pointer; margin: 0; }
+.status-cb:has(input:checked) { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+.filter-row { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
 .filter-row input { flex: 1; border: 1px solid #d1d5db; border-radius: 6px;
                     padding: 5px 8px; font-size: 13px; }
 .filter-row button { padding: 5px 10px; border: 1px solid #d1d5db; border-radius: 6px;
@@ -138,6 +145,15 @@ textarea { width: 100%; border: 1px solid #d1d5db; border-radius: 6px;
     background: #1c1f26;     /* チャコールグレー */
     border-right-color: #2d3139;
   }
+  .status-filter-row {
+    border-bottom-color: #2d3139;
+  }
+  .status-cb {
+    background: #252830;
+    border-color: #3a3f4a;
+    color: #d1d5db;
+  }
+  .status-cb:has(input:checked) { background: #1a2540; border-color: #3b5998; color: #93c5fd; }
   .filter-row {
     border-bottom-color: #2d3139;
   }
