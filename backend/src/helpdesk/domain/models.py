@@ -94,6 +94,8 @@ class TicketUpdate(BaseModel):
     assigned_team: str | None = Field(None, max_length=80)
     faq_id: str | None = Field(None, pattern=_FAQ_ID_PATTERN)
     resolution: str | None = Field(None, max_length=10000)
+    # 担当者の備考。空文字を送ると消す（LLM・検索・ログには渡さない）
+    notes: str | None = Field(None, max_length=4000)
 
     @model_validator(mode="after")
     def require_at_least_one_field(self) -> TicketUpdate:

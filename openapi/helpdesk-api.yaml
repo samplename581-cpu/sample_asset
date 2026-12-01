@@ -297,6 +297,7 @@ components:
         assigned_team: {type: [string, "null"], maxLength: 80}
         faq_id: {type: [string, "null"], pattern: "^FAQ-[0-9]{2,4}$"}
         resolution: {type: [string, "null"], maxLength: 10000}
+        notes: {type: [string, "null"], maxLength: 4000, description: 担当者の備考。空文字で消す。LLM・検索・ログには渡さない。}
         version: {type: integer, minimum: 1}
     TicketPage:
       type: object

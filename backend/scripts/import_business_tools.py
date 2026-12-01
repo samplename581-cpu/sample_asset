@@ -18,6 +18,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -603,6 +604,18 @@ def _tickets(
     return tickets
 
 
+def _faq_master_item(doc: dict[str, Any]) -> dict[str, Any]:
+    """画面の FAQ番号の選択肢と FAQ一覧に出す中身（番号・質問・回答・カテゴリ・窓口対応）。"""
+    m = re.search(r"回答: (.*?)\n窓口対応:", doc["body"], re.S)
+    return {
+        "faq_id": doc["faq_id"],
+        "faq_question": doc["title"],
+        "faq_answer": m.group(1).strip() if m else "",
+        "category": doc.get("category"),
+        "completion_policy": doc.get("completion_policy"),
+    }
+
+
 def build_seed(source_dir: Path) -> SeedBundle:
     """4ファイルを読み取り、全Seedを生成する。Issueがあれば例外を送出する。"""
     reader = _Reader(source_dir)
@@ -642,10 +655,7 @@ def build_seed(source_dir: Path) -> SeedBundle:
         "handling-types": _ordered(HANDLING_TYPE_IDS, handlings, "handling_type"),
         "inquiry-types": inquiry_type_items,
         # 画面の FAQ番号の選択肢（番号と質問）
-        "faqs": sorted(
-            ({"faq_id": d["faq_id"], "faq_question": d["title"]} for d in faq_docs),
-            key=lambda x: x["faq_id"],
-        ),
+        "faqs": sorted((_faq_master_item(d) for d in faq_docs), key=lambda x: x["faq_id"]),
     }
     tickets_app = [
         {k: (None if k in _APP_HIDDEN_FIELDS else v) for k, v in t.items()} for t in tickets

@@ -111,6 +111,7 @@ def push_ticket_to_sheet(
         return SheetPushResult(result="disabled")
     # 空の項目は送らない（スプシで人が入れた値を消さないため）
     fields = {k: v for k in _SHEET_WRITABLE_FIELDS if (v := getattr(ticket, k))}
+    fields["notes"] = ticket.notes or ""  # 備考は空でも送り、スプシ側も消す
     try:
         res = push(ticket_id, fields)
     except Exception as exc:

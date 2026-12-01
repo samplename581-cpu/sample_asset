@@ -139,6 +139,8 @@ class JsonTicketRepository:
 
         既存チケットは分類・ステータス・備考・元メールのリンクと添付写真だけをスプシの値に合わせる（スプシを正とする）。
         本文・お客様情報は上書きしない。スプシの空欄は未入力とみなし、アプリの値を消さない。
+        備考も同じ。スプシ側が書き戻しに未対応だと空欄のままなので、空欄で消すと書いた備考が失われる。
+        備考を消すのはアプリで空欄にして保存したとき（スプシ側も消す）だけにする。
         """
         with self._lock:
             added = updated = 0
@@ -202,6 +204,8 @@ class JsonTicketRepository:
             update_dict = data.model_dump(exclude_unset=True)
             # version in update_dict is the input version, which will be incremented
             update_dict.pop("version", None)
+            if "notes" in update_dict and not (update_dict["notes"] or "").strip():
+                update_dict["notes"] = None  # 空欄で保存したら備考を消す
 
             current_data = current.model_dump()
             current_data.update(update_dict)

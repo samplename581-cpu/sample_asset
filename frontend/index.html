@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Helpdesk Support</title>
-  <link rel="stylesheet" href="style.css?v=29" />
+  <link rel="stylesheet" href="style.css?v=34" />
 </head>
 <body>
   <header class="topbar">
@@ -137,7 +137,6 @@
             <a id="detailMailLink" class="hidden" target="_blank" rel="noopener noreferrer">元メールを開く</a>
           </div>
           <p id="detailDesc" class="description"></p>
-          <p id="detailNotes" class="notes hidden"></p>
           <div id="detailPhotos" class="photos hidden"></div>
           <p id="photoNote" class="muted hidden">写真あり（このチケットでは表示できません。メールで確認してください）</p>
         </section>
@@ -146,6 +145,7 @@
         <section class="card" aria-labelledby="classTitle">
           <div class="card-head">
             <h2 id="classTitle">分類</h2>
+            <button id="btnFaqList" class="btn-outline" type="button" aria-expanded="false" aria-controls="faqPanel">FAQ一覧</button>
           </div>
           <div id="classFields" class="edit-grid">
             <label>カテゴリ<select data-field="category" data-master="categories" data-key="category_name"></select></label>
@@ -153,6 +153,22 @@
             <label>対応区分<select data-field="handling_type" data-master="handling-types" data-key="handling_type_name"></select></label>
             <label>担当<select data-field="assigned_team" data-master="support-teams" data-key="team_name"></select></label>
             <label>FAQ番号<select data-field="faq_id" data-master="faqs" data-key="faq_id" data-text="faq_question"></select></label>
+            <div class="notes-field">
+              <button id="btnNotesOpen" class="btn-link" type="button">＋ 備考を書く</button>
+              <label id="notesWrap" class="hidden">備考（社内のメモ。お客様には送られず、AIにも渡さない）
+                <textarea id="classNotes" data-field="notes" rows="3" maxlength="4000" placeholder="例: 12/2 お客様に電話済み。写真は2枚目がわかりやすい"></textarea>
+              </label>
+            </div>
+          </div>
+          <div id="faqPreview" class="faq-preview hidden" aria-live="polite"></div>
+          <div id="faqPanel" class="faq-panel hidden">
+            <div class="faq-tools">
+              <select id="faqCategory" aria-label="カテゴリで絞り込み"><option value="">すべてのカテゴリ</option></select>
+              <input id="faqSearch" type="search" placeholder="言葉で探す（例: 取り置き）" aria-label="FAQを言葉で探す" />
+              <span id="faqCount" class="meta-text"></span>
+              <button id="btnFaqClose" class="btn-secondary btn-small" type="button">閉じる</button>
+            </div>
+            <ul id="faqList" class="faq-list"></ul>
           </div>
           <div class="class-actions">
             <button id="btnSaveClass" class="btn-outline" type="button" disabled>分類を保存</button>
@@ -205,6 +221,7 @@
                 <span id="aiCategory"></span>
                 <button id="btnApplySuggestion" class="btn-outline" type="button">この分類を使う</button>
               </div>
+              <div id="aiFaq" class="faq-preview ai-faq hidden"></div>
               <p id="applyResult" class="meta-text" aria-live="polite"></p>
             </div>
           </section>
@@ -244,6 +261,6 @@
     </main>
   </div>
 
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=34"></script>
 </body>
 </html>

@@ -164,6 +164,7 @@ function renderList() {
     const sub = el("div", "t-sub");
     sub.appendChild(el("span", null, t.status));
     if (t.has_attachment) sub.appendChild(el("span", null, "写真あり"));
+    if (t.notes) sub.appendChild(el("span", null, "備考あり"));
 
     b.append(row, el("div", "t-title", t.title), sub);
     b.addEventListener("click", () => selectTicket(t));
@@ -262,8 +263,6 @@ function selectTicket(ticket) {
   mailLink.classList.toggle("hidden", !ticket.original_mail_url);
   if (ticket.original_mail_url) mailLink.href = ticket.original_mail_url;
   // 備考（スプシの備考欄）。表示のみで、検索・回答案生成へは渡さない
-  $("detailNotes").textContent = ticket.notes ? "備考: " + ticket.notes : "";
-  $("detailNotes").classList.toggle("hidden", !ticket.notes);
   // 写真があるのにリンクが無い（Excel から取り込んだチケットなど）ときだけ知らせる
   $("photoNote").classList.toggle("hidden",
     !(ticket.has_attachment && !(ticket.attachment_file_ids || []).length));
@@ -324,9 +323,13 @@ function renderSourceList(list, items) {
     const head = el("div", "s-head");
     const source = (c.source || "").split("#")[0].replace(/\.xlsx$/, "");
     const score = c.score != null ? `  類似度 ${c.score.toFixed(2)}` : "";
-    head.append(el("span", "s-title", c.title || ""), el("span", "s-source", source + score));
+    const faqId = (c.document_id || "").startsWith("faq:") ? c.document_id.slice(4) : "";
+    head.append(el("span", "s-title", (faqId ? faqId + "  " : "") + (c.title || "")), el("span", "s-source", source + score));
     li.append(head, el("div", "s-snippet", body));
-    if (tag) li.appendChild(el("span", "chip", tag));
+    const foot = el("div", "s-foot");
+    if (tag) foot.appendChild(el("span", "chip", tag));
+    if (faqId) foot.appendChild(useFaqButton(faqId));
+    if (foot.childNodes.length) li.appendChild(foot);
     list.appendChild(li);
   });
 }
@@ -461,6 +464,8 @@ function renderDraft(ticket, data) {
   currentSuggestion = s;
   $("aiCategory").textContent =
     [s?.category, s?.handling_type, s?.assigned_team, s?.faq_id].filter(Boolean).join(" ／ ") || "提案なし";
+  // AIが提案したFAQの中身もその場で見られるようにする
+  renderFaqBox($("aiFaq"), s?.faq_id || "", "AIが提案したFAQ：");
   $("btnApplySuggestion").disabled = !s;
   $("applyResult").textContent = "";
 
@@ -571,7 +576,9 @@ let currentSuggestion = null;
 // 「分類」の枠を、チケットに今入っている値にする
 function fillClassFields(ticket) {
   fields().forEach(f => { f.value = ticket[f.dataset.field] || ""; });
+  setNotesOpen(!!ticket.notes);
   updateSaveButton();
+  showFaqPreview();
   $("classResult").textContent = "";
 }
 
@@ -579,6 +586,11 @@ function fillClassFields(ticket) {
 function changedFields(ticket) {
   const out = {};
   fields().forEach(f => {
+    if (f.dataset.field === "notes") {
+      const v = f.value.trim();
+      if (v !== (ticket.notes || "")) out.notes = v;  // 空にしたら「消す」
+      return;
+    }
     if (f.value && f.value !== (ticket[f.dataset.field] || "")) out[f.dataset.field] = f.value;
   });
   return out;
@@ -589,11 +601,82 @@ function updateSaveButton() {
 }
 
 // 選択肢はマスタ（スプシのプルダウンと同じ値）から作る。FAQ番号は質問も添えて選びやすくする
+// ── 備考（担当者のメモ。空なら閉じておき、書いてあれば最初から見せる） ──────
+function setNotesOpen(open) {
+  $("notesWrap").classList.toggle("hidden", !open);
+  $("btnNotesOpen").classList.toggle("hidden", open);
+}
+$("btnNotesOpen").addEventListener("click", () => { setNotesOpen(true); $("classNotes").focus(); });
+
+// ── FAQ（番号を選ぶときに、回答の中身を見て確かめられるようにする） ──────────
+let faqItems = [];
+const faqSelect = () => document.querySelector('#classFields [data-field="faq_id"]');
+
+// 「この番号を使う」：分類の枠のFAQ番号に入れるだけ（保存は「分類を保存」で）
+function useFaqButton(faqId) {
+  const b = el("button", "btn-link", "この番号を使う");
+  b.type = "button";
+  b.addEventListener("click", () => {
+    if (!currentTicket) return;
+    faqSelect().value = faqId;
+    updateSaveButton();
+    showFaqPreview();
+    $("classResult").textContent = `${faqId} を入れました。確認して「分類を保存」を押してください`;
+    scrollToEl($("classTitle").closest("section"));
+  });
+  return b;
+}
+
+function renderFaqBox(box, faqId, label = "") {
+  const f = faqItems.find(x => x.faq_id === faqId);
+  box.classList.toggle("hidden", !f);
+  if (!f) return;
+  box.replaceChildren(
+    el("div", "fp-head", `${label}${f.faq_id}  ${f.faq_question}`),
+    el("div", "fp-answer", f.faq_answer),
+    el("div", "meta-text", [f.category, f.completion_policy ? "窓口対応: " + f.completion_policy : ""].filter(Boolean).join(" ／ ")));
+}
+const showFaqPreview = () => renderFaqBox($("faqPreview"), faqSelect().value);
+
+function renderFaqList() {
+  const cat = $("faqCategory").value, q = $("faqSearch").value.trim();
+  const hits = faqItems.filter(f => (!cat || f.category === cat) &&
+    (!q || [f.faq_id, f.faq_question, f.faq_answer].some(t => (t || "").includes(q))));
+  $("faqCount").textContent = `${hits.length} / ${faqItems.length}件`;
+  $("faqList").replaceChildren(...hits.map(f => {
+    const li = el("li");
+    li.append(el("div", "fp-head", `${f.faq_id}  ${f.faq_question}`), el("div", "fp-answer", f.faq_answer));
+    const foot = el("div", "s-foot");
+    foot.appendChild(el("span", "chip", [f.category, f.completion_policy ? "窓口対応: " + f.completion_policy : ""].filter(Boolean).join(" ／ ")));
+    foot.appendChild(useFaqButton(f.faq_id));
+    li.appendChild(foot);
+    return li;
+  }));
+  if (!hits.length) $("faqList").appendChild(el("li", "placeholder", "当てはまるFAQはありません"));
+}
+
+// 一覧の中の「閉じる」と Esc で閉じる（見出しのボタンでも開け閉めできる）
+function setFaqPanel(open) {
+  $("faqPanel").classList.toggle("hidden", !open);
+  $("btnFaqList").setAttribute("aria-expanded", String(open));
+  if (open) { renderFaqList(); $("faqSearch").focus(); }
+}
+$("btnFaqList").addEventListener("click", () => setFaqPanel($("faqPanel").classList.contains("hidden")));
+$("btnFaqClose").addEventListener("click", () => { setFaqPanel(false); $("btnFaqList").focus(); });
+$("faqPanel").addEventListener("keydown", e => { if (e.key === "Escape") { setFaqPanel(false); $("btnFaqList").focus(); } });
+$("faqCategory").addEventListener("change", renderFaqList);
+$("faqSearch").addEventListener("input", renderFaqList);
+
 async function loadEditChoices() {
   for (const sel of document.querySelectorAll("#classFields select")) {
     sel.replaceChildren(new Option("未設定", ""));
     try {
       const data = await apiFetch("/masters/" + sel.dataset.master);
+      if (sel.dataset.master === "faqs") {
+        faqItems = data.items;
+        const cats = [...new Set(faqItems.map(f => f.category).filter(Boolean))];
+        $("faqCategory").replaceChildren(new Option("すべてのカテゴリ", ""), ...cats.map(c => new Option(c, c)));
+      }
       data.items.forEach(item => {
         const value = item[sel.dataset.key];
         const text = sel.dataset.text ? `${value} ${item[sel.dataset.text]}` : value;
@@ -606,7 +689,9 @@ async function loadEditChoices() {
   if (currentTicket) fillClassFields(currentTicket);
   fields().forEach(f => f.addEventListener("input", () => {
     updateSaveButton();
-    $("classResult").textContent = "";
+    showFaqPreview();
+    const clearing = currentTicket?.notes && !$("classNotes").value.trim();
+    $("classResult").textContent = clearing ? "保存すると備考を消します" : "";
   }));
 }
 
@@ -640,6 +725,7 @@ $("btnApplySuggestion").addEventListener("click", () => {
     if (v && [...(f.options || [])].some(o => o.value === v)) f.value = v;
   });
   updateSaveButton();
+  showFaqPreview();
   const same = Object.keys(changedFields(currentTicket)).length === 0;
   $("classResult").textContent = same
     ? "AIの提案は今の分類と同じです。保存する必要はありません"

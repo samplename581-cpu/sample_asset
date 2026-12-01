@@ -217,3 +217,24 @@ textarea { font-family: inherit; }
 .report-list .r-bar { height: 6px; background: var(--accent); border-radius: 3px; }
 .report-list .r-count { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); min-width: 24px; text-align: right; }
 .report-list .r-empty { color: var(--sub); font-size: 13px; }
+
+/* FAQ: 番号の中身を確かめる（選んだFAQの回答・FAQ一覧） */
+.btn-link { border: none; background: transparent; color: var(--accent); font-size: 13px; font-weight: 700; padding: 4px 0; cursor: pointer; }
+.btn-link:hover { text-decoration: underline; }
+.s-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.faq-preview { margin-top: 12px; padding: 12px 14px; background: var(--accent-weak); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+.fp-head { font-weight: 700; font-size: 14px; }
+.fp-answer { font-size: 13px; line-height: 1.6; }
+.faq-panel { margin-top: 12px; border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.faq-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.faq-tools select, .faq-tools input { min-height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 14px; }
+.faq-tools input { flex: 1; min-width: 180px; }
+.faq-list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; }
+.faq-list li { padding: 10px 4px; border-top: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 4px; }
+.faq-list li:first-child { border-top: none; }
+.btn-small { min-height: 34px; padding: 0 12px; font-size: 13px; margin-left: auto; }
+.ai-faq { margin-top: 0; }
+.notes-field { grid-column: 1 / -1; }
+.notes-field label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--sub); }
+.notes-field textarea { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+                        color: var(--text); font: inherit; font-size: 14px; line-height: 1.6; resize: vertical; box-sizing: border-box; }

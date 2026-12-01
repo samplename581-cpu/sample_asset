@@ -187,7 +187,8 @@ def test_sheet_endpoint_sends_only_filled_fields(
         res = client.post("/api/v1/tickets/TKT-00000001/sheet")
         assert res.status_code == 200 and res.json()["result"] == "updated"
         # 空の項目（担当など）は送らない
-        assert calls == [("TKT-00000001", {"category": "配送関連", "priority": "中", "status": "未対応"})]
+        # 空の分類（担当など）は送らない。備考は空でも送る（スプシ側で消すため）
+        assert calls == [("TKT-00000001", {"category": "配送関連", "priority": "中", "status": "未対応", "notes": ""})]
 
         def broken_push(ticket_id: str, fields: dict[str, str]) -> dict[str, Any]:
             raise OSError("network down")
@@ -210,3 +211,17 @@ def test_notes_and_mail_link_are_imported_and_synced(
     assert repo.sync_from_sheet(rows_to_tickets([_row(備考="お客様に電話済み")])[0]) == (0, 1)
     got = repo.get_ticket("Q1124-01")
     assert got.notes == "お客様に電話済み" and got.original_mail_url == mail  # 空欄のリンクは消さない
+    # スプシの備考が空欄でも、アプリの備考は消さない（書き戻し前に消えるのを防ぐ）
+    assert repo.sync_from_sheet(rows_to_tickets([_row()])[0]) == (0, 0)
+    assert repo.get_ticket("Q1124-01").notes == "お客様に電話済み"
+
+
+def test_notes_can_be_saved_and_cleared(tmp_seed_dir: Path, tmp_runtime_dir: Path) -> None:
+    from helpdesk.domain.models import TicketUpdate
+
+    repo = JsonTicketRepository(str(tmp_seed_dir), str(tmp_runtime_dir))
+    repo.sync_from_sheet(rows_to_tickets([_row()])[0])
+    t = repo.update_ticket("Q1124-01", TicketUpdate(version=1, notes="12/2 お客様に電話済み"))
+    assert t.notes == "12/2 お客様に電話済み"
+    t = repo.update_ticket("Q1124-01", TicketUpdate(version=2, notes=""))
+    assert t.notes is None  # 空欄で保存したら消す
