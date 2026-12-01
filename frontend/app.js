@@ -375,8 +375,8 @@ async function loadSimilar(ticket) {
       .filter(m => {
         // 自分自身を除外
         if (m.ticket_id === ticket.ticket_id) return false;
-        // 同一の問い合わせ内容（description）を重複除去
-        const key = m.description.trim().slice(0, 80);
+        // 同じ問い合わせで扱い（カテゴリ・対応区分・FAQ番号）も同じものだけを重複とみなす。扱いが違う例は残す
+        const key = [m.description.trim(), m.category, m.handling_type, m.faq_id].join("|");
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
