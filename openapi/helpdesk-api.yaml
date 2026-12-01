@@ -233,6 +233,10 @@ components:
         resolution: {type: [string, "null"], maxLength: 10000}
         has_attachment: {type: boolean, default: false}
         version: {type: integer, minimum: 1}
+        first_response_at: {type: [string, "null"], format: date-time}
+        first_response_type:
+          type: [string, "null"]
+          enum: ["一次返信", "回答", null]
     TicketCreate:
       type: object
       description: 問い合わせフォーム項目。受付番号・作成日時・ステータス・versionはBackendが生成する。
