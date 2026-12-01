@@ -12,6 +12,7 @@
     <span class="topbar-right">
       <span id="providerBadge" class="provider">接続先を確認中</span>
       <button id="btnNewInquiry" class="btn-secondary" type="button">新規問い合わせ</button>
+      <button id="btnReport" class="btn-secondary" type="button">レポート</button>
     </span>
   </header>
 
@@ -75,6 +76,40 @@
         <div id="inquiryDone" class="hidden done-box" aria-live="polite">
           <h3>お問い合わせを受け付けました</h3>
           <p>受付番号: <strong id="doneTicketId"></strong></p>
+        </div>
+      </section>
+
+      <!-- レポート画面 -->
+      <section id="reportPanel" class="hidden report-panel">
+        <h2>問い合わせレポート</h2>
+        <div class="report-controls">
+          <label for="reportYear">年</label>
+          <select id="reportYear"></select>
+          <label for="reportMonth">月</label>
+          <select id="reportMonth"></select>
+          <button id="btnLoadReport" class="btn-primary" type="button">集計する</button>
+        </div>
+        <p id="reportStatus" class="muted" aria-live="polite"></p>
+        <div id="reportContent" class="hidden">
+          <p id="reportTotal" class="report-total"></p>
+          <div class="report-grid">
+            <div class="report-card">
+              <h3>カテゴリ別</h3>
+              <ul id="reportCategory" class="report-list"></ul>
+            </div>
+            <div class="report-card">
+              <h3>問い合わせ種別</h3>
+              <ul id="reportInquiryType" class="report-list"></ul>
+            </div>
+            <div class="report-card">
+              <h3>商品名別</h3>
+              <ul id="reportProduct" class="report-list"></ul>
+            </div>
+            <div class="report-card">
+              <h3>担当チーム別</h3>
+              <ul id="reportTeam" class="report-list"></ul>
+            </div>
+          </div>
         </div>
       </section>
 

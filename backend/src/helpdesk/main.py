@@ -23,6 +23,7 @@ from helpdesk.adapters.vector_numpy import NumpyVectorStore
 from helpdesk.api.health import router as health_router
 from helpdesk.api.masters import router as masters_router
 from helpdesk.api.rag import router as rag_router
+from helpdesk.api.reports import router as reports_router
 from helpdesk.api.tickets import router as tickets_router
 from helpdesk.config import get_settings
 from helpdesk.domain.errors import (
@@ -393,6 +394,7 @@ app.include_router(health_router, prefix=settings.API_PREFIX)
 app.include_router(tickets_router, prefix=settings.API_PREFIX)
 app.include_router(masters_router, prefix=settings.API_PREFIX)
 app.include_router(rag_router, prefix=settings.API_PREFIX)
+app.include_router(reports_router, prefix=settings.API_PREFIX)
 
 # Serve frontend static files if the directory exists (ビルド不要の最小 UI)
 _FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent.parent / "frontend"

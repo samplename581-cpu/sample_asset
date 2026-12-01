@@ -181,3 +181,22 @@ textarea { font-family: inherit; }
 .status-switch button[aria-checked="true"] { background: var(--accent); color: #fff; font-weight: 700; }
 .sheet-result { flex-basis: 100%; }
 .sheet-result:empty { display: none; }
+
+/* ---- report panel ---- */
+.report-panel { display: flex; flex-direction: column; gap: 20px; max-width: 960px; padding-top: 8px; }
+.report-panel h2 { font-size: 20px; font-weight: 700; }
+.report-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.report-controls label { font-size: 14px; font-weight: 500; }
+.report-controls select { height: 40px; padding: 0 10px; border: 1px solid #c9ced6; border-radius: 8px;
+                           font-size: 14px; background: var(--surface); color: var(--text); }
+.report-total { font-size: 15px; font-weight: 500; }
+.report-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.report-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.report-card h3 { font-size: 14px; font-weight: 700; margin-bottom: 10px; color: var(--sub); }
+.report-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.report-list li { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+.report-list .r-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report-list .r-bar-wrap { width: 60px; height: 6px; background: #e5e7eb; border-radius: 3px; margin: 0 8px; flex-shrink: 0; }
+.report-list .r-bar { height: 6px; background: var(--accent); border-radius: 3px; }
+.report-list .r-count { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); min-width: 24px; text-align: right; }
+.report-list .r-empty { color: var(--sub); font-size: 13px; }
