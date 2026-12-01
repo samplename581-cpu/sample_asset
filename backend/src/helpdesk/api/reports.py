@@ -22,7 +22,6 @@ class ReportSummary(BaseModel):
     by_category: list[SummaryItem]
     by_product: list[SummaryItem]
     by_assigned_team: list[SummaryItem]
-    by_inquiry_type: list[SummaryItem]
 
 
 @router.get("/summary", response_model=ReportSummary)
@@ -31,7 +30,7 @@ def get_summary(
     year: int = Query(..., ge=2000, le=2100, description="集計する年"),
     month: int = Query(..., ge=1, le=12, description="集計する月（1〜12）"),
 ) -> ReportSummary:
-    """指定した年月のチケットをカテゴリ・商品名・担当チーム・問い合わせ種別で集計する。"""
+    """指定した年月のチケットをカテゴリ・商品名・担当チームで集計する。"""
     repo = request.app.state.ticket_repository
     # 全件取得（全ページ）
     all_tickets = []
@@ -62,5 +61,4 @@ def get_summary(
         by_category=_rank([t.category for t in target]),  # type: ignore[attr-defined]
         by_product=_rank([t.product_name for t in target]),  # type: ignore[attr-defined]
         by_assigned_team=_rank([t.assigned_team for t in target]),  # type: ignore[attr-defined]
-        by_inquiry_type=_rank([t.inquiry_type for t in target]),  # type: ignore[attr-defined]
     )

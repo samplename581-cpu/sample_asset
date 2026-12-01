@@ -757,7 +757,6 @@ $("btnLoadReport").addEventListener("click", async () => {
     const data = await apiFetch(`/reports/summary?year=${year}&month=${month}`);
     $("reportTotal").textContent = `${year}年${month}月 合計 ${data.total} 件`;
     renderReportList("reportCategory", data.by_category);
-    renderReportList("reportInquiryType", data.by_inquiry_type);
     renderReportList("reportProduct", data.by_product);
     renderReportList("reportTeam", data.by_assigned_team);
     status.textContent = "";
