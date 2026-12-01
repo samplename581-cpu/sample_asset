@@ -21,6 +21,8 @@ textarea { font-family: inherit; font-size: 13px; }
 /* ---- left pane ---- */
 .pane-left { background: #fff; border-right: 1px solid #e5e7eb;
              display: flex; flex-direction: column; overflow: hidden; }
+.metrics-bar { padding: 7px 12px; background: #f7f8fa; border-bottom: 1px solid #e5e7eb; }
+.metrics-text { font-size: 12px; color: #57606a; }
 .filter-row { display: flex; gap: 6px; padding: 10px; border-bottom: 1px solid #e5e7eb; }
 .filter-row input { flex: 1; border: 1px solid #d1d5db; border-radius: 6px;
                     padding: 5px 8px; font-size: 13px; }
@@ -115,3 +117,36 @@ textarea { width: 100%; border: 1px solid #d1d5db; border-radius: 6px;
 .done-box { background: #ecfdf5; border: 1px solid #6ee7b7; border-radius: 6px; padding: 12px 16px; margin-top: 14px; }
 .suggestion-box { background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 6px;
   padding: 8px 12px; font-size: 12px; margin-bottom: 10px; }
+
+/* ---- sort row ---- */
+.sort-row { display: flex; align-items: center; gap: 6px; padding: 6px 10px 8px;
+            border-bottom: 1px solid #e5e7eb; font-size: 12px; color: #374151; }
+.sort-row select { border: 1px solid #d1d5db; border-radius: 6px;
+                   padding: 4px 8px; font-size: 12px; background: #fff; cursor: pointer; }
+
+/* ---- deadline badges (ticket list) ---- */
+.t-row1 { display: flex; align-items: center; gap: 6px; }
+.dl-badge { display: inline-block; font-size: 10px; font-weight: 700;
+            padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+.dl-badge-warning  { background: #fef3c7; color: #92400e; }   /* 黄: 期限間近  */
+.dl-badge-overdue  { background: #fee2e2; color: #991b1b; }   /* 赤: 期限超過  */
+.dl-badge-responded{ background: #f3f4f6; color: #6b7280; }   /* 灰: 返信済み  */
+.dl-badge-ok       { background: #d1fae5; color: #065f46; }   /* 緑: 対応中    */
+
+/* ---- ticket list time info ---- */
+.ticket-list .t-elapsed { font-size: 11px; color: #6b7280; margin-top: 1px; }
+.ticket-list .t-due     { font-size: 11px; color: #6b7280; }
+.ticket-list .t-remain  { font-size: 11px; font-weight: 600; color: #374151; }
+
+/* ---- handoff draft ---- */
+.handoff-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+/* ---- first response section ---- */
+.first-response-section { display: flex; align-items: center; gap: 8px;
+                           margin-bottom: 12px; font-size: 13px; }
+.first-response-section label { color: #374151; }
+.frt-select { border: 1px solid #d1d5db; border-radius: 6px;
+              padding: 4px 8px; font-size: 13px; background: #fff; }
+.frt-btn { font-size: 12px; padding: 5px 12px; }
+.frt-done { font-size: 13px; color: #065f46; background: #d1fae5;
+            border-radius: 6px; padding: 4px 10px; }

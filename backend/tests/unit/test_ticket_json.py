@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from helpdesk.adapters.ticket_json import JsonTicketRepository
-from helpdesk.domain.errors import ConflictError
+from helpdesk.domain.errors import ConflictError, NotFoundError
 from helpdesk.domain.models import TicketCreate, TicketUpdate
 
 
@@ -206,3 +207,79 @@ def test_atomic_file_save(tmp_repo: JsonTicketRepository, tmp_path: Path) -> Non
     # Verify no temp files remain
     temp_files = [f for f in runtime_dir.iterdir() if f.name != "tickets.json"]
     assert len(temp_files) == 0, "一時ファイルが残っている"
+
+
+# ---------------------------------------------------------------------------
+# record_first_response のテスト
+# ---------------------------------------------------------------------------
+
+
+def test_record_first_response_success(tmp_repo: JsonTicketRepository) -> None:
+    """正常系: first_response_at が保存され version が増えること。"""
+    responded_at = datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC)
+    updated = tmp_repo.record_first_response(
+        ticket_id="TKT-00000001",
+        response_type="一次返信",
+        responded_at=responded_at,
+    )
+    assert updated.first_response_at == responded_at
+    assert updated.first_response_type == "一次返信"
+    assert updated.version == 2
+
+    # メモリ上でも永続化されていること
+    fetched = tmp_repo.get_ticket("TKT-00000001")
+    assert fetched.first_response_at == responded_at
+
+
+def test_record_first_response_conflict(tmp_repo: JsonTicketRepository) -> None:
+    """二重記録時に ConflictError が送出されること。"""
+    responded_at = datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC)
+    tmp_repo.record_first_response(
+        ticket_id="TKT-00000001",
+        response_type="一次返信",
+        responded_at=responded_at,
+    )
+    with pytest.raises(ConflictError):
+        tmp_repo.record_first_response(
+            ticket_id="TKT-00000001",
+            response_type="回答",
+            responded_at=responded_at + timedelta(hours=1),
+        )
+
+
+def test_record_first_response_not_found(tmp_repo: JsonTicketRepository) -> None:
+    """存在しない ticket_id に NotFoundError が送出されること。"""
+    with pytest.raises(NotFoundError):
+        tmp_repo.record_first_response(
+            ticket_id="TKT-99999999",
+            response_type="一次返信",
+            responded_at=datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC),
+        )
+
+
+def test_backward_compat_no_first_response_fields(tmp_path: Path) -> None:
+    """first_response_at を持たない古い JSON でも Ticket が生成できること（後方互換）。"""
+    seed_dir = tmp_path / "seed"
+    seed_dir.mkdir()
+    old_tickets = [
+        {
+            "ticket_id": "TKT-00000001",
+            "title": "古いチケット",
+            "description": "古い形式",
+            "created_at": "2024-06-01T09:00:00+00:00",
+            "customer_name": "旧顧客",
+            "status": "未対応",
+            "version": 1,
+            # first_response_at / first_response_type が存在しない
+        }
+    ]
+    (seed_dir / "tickets.json").write_text(
+        json.dumps(old_tickets, ensure_ascii=False), encoding="utf-8"
+    )
+    repo = JsonTicketRepository(
+        seed_data_dir=str(seed_dir),
+        runtime_data_dir=str(tmp_path / "runtime"),
+    )
+    ticket = repo.get_ticket("TKT-00000001")
+    assert ticket.first_response_at is None
+    assert ticket.first_response_type is None

@@ -6,6 +6,7 @@ import tempfile
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from helpdesk.domain.errors import ConflictError, NotFoundError
 from helpdesk.domain.models import (
@@ -168,6 +169,27 @@ class JsonTicketRepository:
             current_data["version"] = current.version + 1
 
             updated = Ticket.model_validate(current_data)
+            self._tickets[ticket_id] = updated
+            self._save_atomic()
+            return updated
+
+    def record_first_response(
+        self,
+        ticket_id: str,
+        response_type: Literal["一次返信", "回答"],
+        responded_at: datetime,
+    ) -> Ticket:
+        with self._lock:
+            ticket = self._tickets.get(ticket_id)
+            if ticket is None:
+                raise NotFoundError(ticket_id)
+            if ticket.first_response_at is not None:
+                raise ConflictError(f"{ticket_id} にはすでに初回返信が記録されています")
+            updated = ticket.model_copy(update={
+                "first_response_at": responded_at,
+                "first_response_type": response_type,
+                "version": ticket.version + 1,
+            })
             self._tickets[ticket_id] = updated
             self._save_atomic()
             return updated
