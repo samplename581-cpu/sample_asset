@@ -26,7 +26,6 @@ import argparse
 import json
 import logging
 import os
-import shutil
 import sys
 import tempfile
 import zipfile
@@ -205,11 +204,17 @@ def _build_body(rec: dict[str, Any]) -> str:
 
 def build_documents(
     source_dir: Path, issues: list[ImportIssue]
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """past_case ドキュメントを読み込み、(採択, 除外) のタプルを返す。
+
+    同一タイトルが複数ある場合、updated_at が最も新しいものを採択する。
+    updated_at が null のものは最古扱い（null 同士は document_id 辞書順で大きいほうを残す）。
+    除外されたドキュメントは documents_excluded.json への保存用に返す。
+    """
     xlsx_files = sorted(source_dir.glob("*.xlsx"))
     if not xlsx_files:
         logger.warning("No .xlsx files found in %s", source_dir)
-        return []
+        return [], []
 
     documents: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -251,7 +256,31 @@ def build_documents(
                 }
             )
 
-    return documents
+    # 同一タイトルの重複排除: updated_at 降順で最新1件を採択する
+    # updated_at が null のものは最古扱い ("" < "YYYY-MM-DD" なので空文字でソートキーを統一)
+    best: dict[str, dict[str, Any]] = {}
+    for doc in documents:
+        title = doc["title"]
+        existing = best.get(title)
+        if existing is None:
+            best[title] = doc
+            continue
+        # 新しい updated_at を優先; 同値なら document_id が辞書順で大きいほうを優先
+        new_key = (doc["updated_at"] or "", doc["document_id"])
+        cur_key = (existing["updated_at"] or "", existing["document_id"])
+        if new_key > cur_key:
+            best[title] = doc
+
+    adopted_ids = {doc["document_id"] for doc in best.values()}
+    adopted = [doc for doc in documents if doc["document_id"] in adopted_ids]
+    excluded = [doc for doc in documents if doc["document_id"] not in adopted_ids]
+
+    if excluded:
+        logger.info(
+            "Excluded %d past_case document(s) with duplicate titles", len(excluded)
+        )
+
+    return adopted, excluded
 
 
 # ---------------------------------------------------------------------------
@@ -259,29 +288,53 @@ def build_documents(
 # ---------------------------------------------------------------------------
 
 
-def export(documents: list[dict[str, Any]]) -> None:
-    """既存 documents.json の past_case エントリを新しいものに置き換えて保存する。"""
+def _write_json_atomic(path: Path, data: object) -> None:
+    """JSON を tmp 経由で原子的に書き出す。"""
+    data_dir = path.parent
+    data_dir.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mktemp(prefix=".import_tmp_", dir=data_dir, suffix=".json"))  # noqa: S306
+    try:
+        tmp.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+
+
+def export(
+    documents: list[dict[str, Any]],
+    excluded: list[dict[str, Any]],
+    documents_path: Path = DOCUMENTS_PATH,
+) -> None:
+    """既存 documents.json の past_case エントリを新しいものに置き換えて保存する。
+
+    除外されたドキュメントは documents_excluded.json に追記型で保存する。
+    """
     existing: list[dict[str, Any]] = []
-    if DOCUMENTS_PATH.exists():
-        existing = json.loads(DOCUMENTS_PATH.read_bytes())
+    if documents_path.exists():
+        existing = json.loads(documents_path.read_bytes())
 
     # 既存の past_case エントリを除去して新規エントリを追加
     non_past_case = [d for d in existing if d.get("document_type") != "past_case"]
     merged = non_past_case + documents
 
-    data_dir = DOCUMENTS_PATH.parent
-    data_dir.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mktemp(prefix=".import_tmp_", dir=data_dir, suffix=".json"))
-    try:
-        tmp.write_text(
-            json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
-        os.replace(tmp, DOCUMENTS_PATH)
-    finally:
-        if tmp.exists():
-            tmp.unlink(missing_ok=True)
+    _write_json_atomic(documents_path, merged)
+    logger.info("Wrote %d documents (%d past_case) to %s", len(merged), len(documents), documents_path)
 
-    logger.info("Wrote %d documents (%d past_case) to %s", len(merged), len(documents), DOCUMENTS_PATH)
+    # 除外ドキュメントを蓄積保存する
+    if excluded:
+        excluded_path = documents_path.parent / "documents_excluded.json"
+        existing_excluded: dict[str, dict[str, Any]] = {}
+        if excluded_path.exists():
+            for entry in json.loads(excluded_path.read_bytes()):
+                existing_excluded[entry["document_id"]] = entry
+        for doc in excluded:
+            existing_excluded[doc["document_id"]] = doc
+        sorted_excluded = sorted(existing_excluded.values(), key=lambda d: d["document_id"])
+        _write_json_atomic(excluded_path, sorted_excluded)
+        logger.info("Wrote %d excluded past_case document(s) to %s", len(existing_excluded), excluded_path)
 
 
 def _log_issues(issues: list[ImportIssue]) -> None:
@@ -289,18 +342,27 @@ def _log_issues(issues: list[ImportIssue]) -> None:
         logger.error(json.dumps({"event": "import_failed", **asdict(issue)}, ensure_ascii=False))
 
 
-def run(command: str) -> int:
+def run(
+    command: str,
+    source_dir: Path = SOURCE_DIR,
+    documents_path: Path = DOCUMENTS_PATH,
+) -> int:
     issues: list[ImportIssue] = []
-    documents = build_documents(SOURCE_DIR, issues)
+    adopted, excluded = build_documents(source_dir, issues)
 
     if issues:
         _log_issues(issues)
         return 1
 
-    logger.info("Validated %d past_case documents from %s", len(documents), SOURCE_DIR)
+    logger.info(
+        "Validated %d past_case documents (%d excluded) from %s",
+        len(adopted),
+        len(excluded),
+        source_dir,
+    )
 
     if command == "export":
-        export(documents)
+        export(adopted, excluded, documents_path)
 
     return 0
 

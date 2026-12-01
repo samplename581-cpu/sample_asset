@@ -231,3 +231,4 @@ async def test_mock_llm_response_contains_mock_marker() -> None:
     )
 
     assert "[MOCK]" in response.draft_answer
+
