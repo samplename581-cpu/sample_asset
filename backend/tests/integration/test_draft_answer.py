@@ -62,7 +62,7 @@ def client_with_rag(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
             "text": chunk_texts[i],
             "title": f"チャンク{i + 1}",
             "source": "internal-manual",
-            "document_type": "manual",
+            "document_type": "faq",
             "category": "general",
             "position": i,
         }

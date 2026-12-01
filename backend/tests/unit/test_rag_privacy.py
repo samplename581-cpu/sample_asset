@@ -195,6 +195,7 @@ async def test_prompt_is_sectioned_with_citation_ids() -> None:
     assert prompt.index("## FAQ回答") < prompt.index("## カテゴリ分類基準") < prompt.index("## 緊急度基準")
     for cid in ("[S1]", "[S2]", "[S3]"):
         assert cid in prompt
+    assert "] FAQ-04 配送日を変更したい:" in prompt  # FAQ番号が AI に見える
 
 
 @pytest.mark.asyncio
@@ -227,3 +228,18 @@ async def test_missing_suggestion_is_none() -> None:
     assert res.classification_suggestion is None
 
 
+
+
+@pytest.mark.asyncio
+async def test_draft_ignores_past_cases() -> None:
+    emb = _FixedEmbedding()
+    texts = ["faq text", "past text"]
+    chunks = [
+        ChunkRecord("c1", "faq:FAQ-04", texts[0], "配送日を変更したい", "faq.xlsx#1", "faq", "配送関連", 0),
+        ChunkRecord("c2", "past_case:Q0801-01", texts[1], "過去: 返品したい", "h.xlsx#5", "past_case", None, 0),
+    ]
+    rag = RagService(embedding=emb, store=NumpyVectorStore(chunks=chunks, vectors=emb.encode_passages(texts)))
+    llm = _CapturingLLM('{"draft_answer": "ok"}')
+    await rag.draft_answer(llm, "返品したい", 5, "rid", _settings())  # type: ignore[arg-type]
+    prompt = llm.messages[-1].content
+    assert "配送日を変更したい" in prompt and "過去: 返品したい" not in prompt

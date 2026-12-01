@@ -135,5 +135,67 @@
       "inquiry_type_id": "IT06",
       "inquiry_type_name": "その他"
     }
+  ],
+  "faqs": [
+    {
+      "faq_id": "FAQ-01",
+      "faq_question": "配送予定日はいつ分かりますか"
+    },
+    {
+      "faq_id": "FAQ-02",
+      "faq_question": "配送状況を確認したい"
+    },
+    {
+      "faq_id": "FAQ-03",
+      "faq_question": "配送の時間帯を指定したい"
+    },
+    {
+      "faq_id": "FAQ-04",
+      "faq_question": "配送日を変更したい"
+    },
+    {
+      "faq_id": "FAQ-05",
+      "faq_question": "組み立て設置サービスについて"
+    },
+    {
+      "faq_id": "FAQ-06",
+      "faq_question": "届いた商品に傷や破損があった"
+    },
+    {
+      "faq_id": "FAQ-07",
+      "faq_question": "保証期間はどのくらいですか"
+    },
+    {
+      "faq_id": "FAQ-08",
+      "faq_question": "組み立て説明書をなくした"
+    },
+    {
+      "faq_id": "FAQ-09",
+      "faq_question": "木製家具のお手入れ方法"
+    },
+    {
+      "faq_id": "FAQ-10",
+      "faq_question": "色やサイズを変更したい"
+    },
+    {
+      "faq_id": "FAQ-11",
+      "faq_question": "注文をキャンセルしたい"
+    },
+    {
+      "faq_id": "FAQ-12",
+      "faq_question": "返品はできますか"
+    },
+    {
+      "faq_id": "FAQ-13",
+      "faq_question": "店舗の営業時間を知りたい"
+    },
+    {
+      "faq_id": "FAQ-14",
+      "faq_question": "店舗の在庫と取り置きについて"
+    },
+    {
+      "faq_id": "FAQ-15",
+      "faq_question": "ソファカバーは洗えますか"
+    }
   ]
 }

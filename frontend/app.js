@@ -12,12 +12,20 @@ const PRIORITY_CLASS = { "高": "prio-high", "中": "prio-mid", "低": "prio-low
 let tickets = [];          // 全チケット（クライアント側で絞り込む）
 let statusTab = "未対応";
 let currentTicket = null;
-let currentSuggestion = null;
 let drafts = {};           // { customer: string, forward: string|null }
 let draftTab = "customer";
 
 const $ = id => document.getElementById(id);
 const statusTabs = $("statusTabs"), ticketList = $("ticketList");
+const sortKey = $("sortKey"), sortDir = $("sortDir");
+let sortDesc = true;  // 降順: 受付日時なら新しい順、緊急度なら高い順
+sortKey.addEventListener("change", () => renderList());
+sortDir.addEventListener("click", () => {
+  sortDesc = !sortDesc;
+  sortDir.textContent = sortDesc ? "降順 ↓" : "昇順 ↑";
+  renderList();
+});
+const PRIORITY_RANK = { "高": 0, "中": 1, "低": 2 };
 const noSelection = $("noSelection"), ticketDetail = $("ticketDetail");
 const draftSection = $("draftSection"), loadingBox = $("loadingBox");
 const btnDraft = $("btnDraft"), errorBox = $("errorBox");
@@ -127,6 +135,16 @@ function renderTabs() {
 function renderList() {
   ticketList.textContent = "";
   const visible = tickets.filter(t => statusTab === "すべて" || t.status === statusTab);
+  const time = t => new Date(t.created_at).getTime();
+  const dir = sortDesc ? -1 : 1;
+  if (sortKey.value === "priority") {
+    // 降順=高→中→低、昇順=低→中→高。未判定はどちらでも最後。同じ緊急度は古いものから（待たせている順）
+    const level = t => PRIORITY_RANK[t.priority];
+    visible.sort((a, b) => (level(a) === undefined) - (level(b) === undefined)
+      || dir * (level(b) - level(a)) || time(a) - time(b));
+  } else {
+    visible.sort((a, b) => dir * (time(a) - time(b)));
+  }
   if (visible.length === 0) {
     ticketList.appendChild(el("li", "placeholder", "この状態の問い合わせはありません"));
     return;
@@ -222,7 +240,6 @@ async function pushToSheet(ticketId) {
 
 function selectTicket(ticket) {
   currentTicket = ticket;
-  currentSuggestion = null;
   $("statusResult").textContent = "";
   clearError();
   inquiryForm.classList.add("hidden");
@@ -230,6 +247,8 @@ function selectTicket(ticket) {
   ticketList.querySelectorAll(".ticket-item").forEach(b => b.classList.toggle("active", b.dataset.id === ticket.ticket_id));
 
   renderHeader(ticket);
+  fillClassFields(ticket);
+  currentSuggestion = null;
   $("detailTitle").textContent = ticket.title;
   // 氏名は表示のみ（textContent）。検索・回答案生成へは渡さない
   $("detailCustomer").textContent = ticket.customer_name || "—";
@@ -304,15 +323,22 @@ function renderSourceList(list, items) {
   });
 }
 
+// 回答の根拠にする資料（過去の問い合わせは「似た過去の問い合わせ」に分けて出す）
+const ANSWER_DOC_TYPES = ["faq", "classification_rule", "priority_rule"];
+
+function ticketQuery(ticket) {
+  // 個人情報は送らない。お客様が選ぶ種類はあてにならないので、商品名と本文だけで探す
+  return [ticket.product_name, ticket.description].filter(Boolean).join(" ").slice(0, 4000);
+}
+
 async function loadRelated(ticket) {
   const list = $("relatedList"), status = $("relatedStatus");
   list.textContent = "";
   status.textContent = "探しています";
   status.classList.remove("hidden");
-  // 個人情報は送らない。お客様が選ぶ種類はあてにならないので、商品名と本文だけで探す
-  const query = [ticket.product_name, ticket.description].filter(Boolean).join(" ").slice(0, 4000);
+  const query = ticketQuery(ticket);
   try {
-    const data = await apiFetch("/search", { method: "POST", body: JSON.stringify({ query, top_k: 3 }) });
+    const data = await apiFetch("/search", { method: "POST", body: JSON.stringify({ query, top_k: 3, document_types: ANSWER_DOC_TYPES }) });
     if (currentTicket?.ticket_id !== ticket.ticket_id) return;  // 別のチケットへ移った
     renderSourceList(list, data.items);
     status.textContent = data.items.length ? "" : "関連する FAQ・分類基準は見つかりませんでした";
@@ -324,9 +350,29 @@ async function loadRelated(ticket) {
 }
 
 // ── Similar inquiries（回答案とは別の機能。開いた時点で表示する） ─────────────
+// 過去の問い合わせ（past_case）の本文は「問い合わせ: … カテゴリ: … 対応区分: … FAQ番号: … 備考: …」の形
+function parsePastCase(c) {
+  const pick = key => (c.snippet.match(new RegExp(key + ":\\s*([^\\n]*)")) || [])[1]?.trim() || "";
+  return {
+    ticket_id: c.document_id.replace(/^past_case:/, ""),
+    date: (c.source.match(/_(\d{4})_(\d{2})\.xlsx/) || []).slice(1).join("/"),
+    description: pick("問い合わせ") || c.title,
+    category: pick("カテゴリ"), handling_type: pick("対応区分"), faq_id: pick("FAQ番号"),
+    notes: pick("備考"), score: c.score,
+  };
+}
+
 async function loadSimilar(ticket) {
-  // shortcut: 過去データ担当の類似検索APIができるまで空表示。できたらここで呼んで renderSimilar に渡す
   renderSimilar({ note: "", items: [] });
+  try {
+    const data = await apiFetch("/search", { method: "POST",
+      body: JSON.stringify({ query: ticketQuery(ticket), top_k: 3, document_types: ["past_case"] }) });
+    if (currentTicket?.ticket_id !== ticket.ticket_id) return;
+    renderSimilar({ note: "", items: data.items.map(parsePastCase) });
+  } catch (e) {
+    if (currentTicket?.ticket_id !== ticket.ticket_id) return;
+    renderSimilar({ note: "似た過去の問い合わせを取得できませんでした: " + e.message, items: [] });
+  }
 }
 
 function renderSimilar(result) {
@@ -338,9 +384,8 @@ function renderSimilar(result) {
   result.items.forEach(m => {
     const li = el("li");
     const row = el("div", "row");
-    const prio = el("span");
-    setPriority(prio, m.priority);
-    row.append(el("span", "meta-text", `${m.ticket_id}  ${m.date || ""}`), prio);
+    row.append(el("span", "meta-text", `${m.ticket_id}  ${m.date || ""}`),
+      el("span", "meta-text", m.score != null ? `類似度 ${m.score.toFixed(2)}` : ""));
     li.append(row, el("div", null, m.description),
       el("div", "meta-text", [m.category, m.handling_type, m.assigned_team, m.faq_id].filter(Boolean).join(" ／ ")));
     if (m.notes) li.appendChild(el("div", "meta-text", "備考: " + m.notes));
@@ -388,15 +433,13 @@ function handlingText(s) {
 function renderDraft(ticket, data) {
   // AIの判断
   const s = data.classification_suggestion || null;
-  currentSuggestion = s;
   $("aiHandling").textContent = handlingText(s);
   setPriority($("aiPriority"), s?.priority);
   $("aiReason").textContent = s?.priority_reason || "";
+  currentSuggestion = s;
   $("aiCategory").textContent =
     [s?.category, s?.handling_type, s?.assigned_team, s?.faq_id].filter(Boolean).join(" ／ ") || "提案なし";
-  const btnApply = $("btnApplySuggestion");
-  btnApply.disabled = !s;
-  btnApply.textContent = "この分類を適用";
+  $("btnApplySuggestion").disabled = !s;
   $("applyResult").textContent = "";
 
   // 送る前に確認すること
@@ -498,27 +541,89 @@ $("btnCopy").addEventListener("click", async () => {
   }
 });
 
-// ── Apply suggestion ────────────────────────────────────────────────────────
-$("btnApplySuggestion").addEventListener("click", async () => {
-  const s = currentSuggestion, t = currentTicket;
-  if (!s || !t) return;
-  const result = $("applyResult");
-  result.textContent = "適用中";
-  const payload = { version: t.version };
-  ["category", "priority", "handling_type", "assigned_team", "faq_id"].forEach(k => { if (s[k]) payload[k] = s[k]; });
+// ── Classification ──────────────────────────────────────────────────────────
+// 分類を直して保存するのは「分類」の枠だけ。AIの提案は「この分類を使う」でその枠に入れ、人が確認して保存する
+const fields = () => [...document.querySelectorAll("#classFields [data-field]")];
+let currentSuggestion = null;
+
+// 「分類」の枠を、チケットに今入っている値にする
+function fillClassFields(ticket) {
+  fields().forEach(f => { f.value = ticket[f.dataset.field] || ""; });
+  updateSaveButton();
+  $("classResult").textContent = "";
+}
+
+// 今の値から変わった項目だけ。空欄は送らない（値を消すことはできない）
+function changedFields(ticket) {
+  const out = {};
+  fields().forEach(f => {
+    if (f.value && f.value !== (ticket[f.dataset.field] || "")) out[f.dataset.field] = f.value;
+  });
+  return out;
+}
+
+function updateSaveButton() {
+  $("btnSaveClass").disabled = !currentTicket || Object.keys(changedFields(currentTicket)).length === 0;
+}
+
+// 選択肢はマスタ（スプシのプルダウンと同じ値）から作る。FAQ番号は質問も添えて選びやすくする
+async function loadEditChoices() {
+  for (const sel of document.querySelectorAll("#classFields select")) {
+    sel.replaceChildren(new Option("未設定", ""));
+    try {
+      const data = await apiFetch("/masters/" + sel.dataset.master);
+      data.items.forEach(item => {
+        const value = item[sel.dataset.key];
+        const text = sel.dataset.text ? `${value} ${item[sel.dataset.text]}` : value;
+        sel.appendChild(new Option(text, value));
+      });
+    } catch (e) {
+      showError("分類の選択肢の取得に失敗しました: " + e.message);
+    }
+  }
+  if (currentTicket) fillClassFields(currentTicket);
+  fields().forEach(f => f.addEventListener("input", () => {
+    updateSaveButton();
+    $("classResult").textContent = "";
+  }));
+}
+
+$("btnSaveClass").addEventListener("click", async () => {
+  const t = currentTicket, result = $("classResult");
+  if (!t) return;
+  const changes = changedFields(t);
+  if (Object.keys(changes).length === 0) return;
+  result.textContent = "保存中";
   try {
-    const updated = await apiFetch("/tickets/" + t.ticket_id, { method: "PATCH", body: JSON.stringify(payload) });
+    const updated = await apiFetch("/tickets/" + t.ticket_id,
+      { method: "PATCH", body: JSON.stringify({ version: t.version, ...changes }) });
     tickets = tickets.map(x => (x.ticket_id === updated.ticket_id ? updated : x));
     currentTicket = updated;
     renderHeader(updated);
     renderList();
-    $("btnApplySuggestion").disabled = true;
-    $("btnApplySuggestion").textContent = "適用済み";
+    fillClassFields(updated);
     result.textContent = "スプシに反映中";
     result.textContent = await pushToSheet(updated.ticket_id);
   } catch (e) {
-    result.textContent = "適用できませんでした: " + e.message;
+    result.textContent = "保存できませんでした: " + e.message;
   }
+});
+
+// AIの提案を「分類」の枠に入れる（まだ保存しない）。提案が空の項目は今の値のまま
+$("btnApplySuggestion").addEventListener("click", () => {
+  const s = currentSuggestion;
+  if (!s || !currentTicket) return;
+  fields().forEach(f => {
+    const v = s[f.dataset.field];
+    if (v && [...(f.options || [])].some(o => o.value === v)) f.value = v;
+  });
+  updateSaveButton();
+  const same = Object.keys(changedFields(currentTicket)).length === 0;
+  $("classResult").textContent = same
+    ? "AIの提案は今の分類と同じです。保存する必要はありません"
+    : "AIの提案を入れました。確認して「分類を保存」を押してください";
+  $("applyResult").textContent = same ? "今の分類と同じです" : "上の「分類」に入れました。まだ保存していません";
+  scrollToEl($("classTitle").closest("section"));
 });
 
 // ── Inquiry form ───────────────────────────────────────────────────────────
@@ -678,3 +783,4 @@ $("btnReport").addEventListener("click", () => {
 loadProvider();
 loadTickets();
 loadInquiryTypes();
+loadEditChoices();

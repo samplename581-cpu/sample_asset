@@ -33,6 +33,10 @@ _SECTION_TITLES = {
 _FAQ_ID_RE = re.compile(r"^FAQ-[0-9]{2,4}$")
 
 
+# 回答案の根拠にする資料の種類
+ANSWER_DOCUMENT_TYPES = ("faq", "classification_rule", "priority_rule")
+
+
 def build_ticket_query(ticket: Ticket) -> str:
     """TicketからRAG検索・Promptへ渡す文字列を組み立てる。
 
@@ -137,7 +141,11 @@ class RagService:
             raise ValidationError("Query must not be empty or whitespace only.")
 
         # 2. search（access_scope はサーバー側ポリシーから渡す）
-        search_res = self.search(query=query, top_k=top_k, document_types=None, access_scope=access_scope)
+        # 過去の問い合わせ（past_case）は答え方を含まず件数も多いので、回答の根拠には使わない
+        search_res = self.search(
+            query=query, top_k=top_k, document_types=list(ANSWER_DOCUMENT_TYPES),
+            access_scope=access_scope,
+        )
 
         # 3. settings.vector_min_score より低いものを除外
         valid_items = [item for item in search_res.items if item.score >= settings.VECTOR_MIN_SCORE]
@@ -221,6 +229,8 @@ class RagService:
             "・確認が必要なこと: （担当部署に判断してほしいこと）\n"
             "引き継がない場合 forward_draft は null。\n"
             "priority_reason には、緊急度をそう判断した理由を緊急度基準に沿って1文で書く。\n"
+            "faq_id には、一次回答の根拠にした FAQ の番号（参照情報の FAQ-07 のような番号）を書く。"
+            "FAQ を根拠にしていなければ null。\n"
             "classification_suggestion は参照情報の分類基準に基づく提案であり、確定値ではありません。"
             f"{_choices_text(allowed_values)}"
         )
@@ -368,7 +378,9 @@ def _build_references_text(citation_map: dict[str, SearchItem]) -> str:
     sections: dict[str, list[str]] = {}
     for cid, item in citation_map.items():
         kind = _document_type_of(item.document_id)
-        sections.setdefault(kind, []).append(f"[{cid}] {item.title}: {item.snippet}")
+        # FAQ は番号も見せる（AI が faq_id を答えられるように）
+        faq_id = item.document_id.removeprefix("faq:") + " " if kind == "faq" else ""
+        sections.setdefault(kind, []).append(f"[{cid}] {faq_id}{item.title}: {item.snippet}")
     blocks: list[str] = []
     for kind in ("faq", "classification_rule", "priority_rule", "other"):
         if kind in sections:

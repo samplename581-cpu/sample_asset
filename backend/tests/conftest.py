@@ -16,6 +16,8 @@ os.environ["EMBEDDING_PROVIDER"] = "mock"
 os.environ["EMBEDDING_DIMENSION"] = "64"
 os.environ["LLM_PROVIDER"] = "mock"
 os.environ["VECTOR_STORE_PROVIDER"] = "numpy"
+# 本物のスプシ連携をテストで動かさない（GAS の呼び出しと実データへの書き込みを防ぐ）
+os.environ["SHEET_SYNC_URL"] = ""
 
 
 @pytest.fixture(autouse=True)
@@ -77,7 +79,7 @@ def tmp_index_dir(tmp_path: Path) -> Path:
             "text": "テスト用のドキュメントテキストです。",
             "title": "テストドキュメント",
             "source": "test-manual",
-            "document_type": "manual",
+            "document_type": "faq",
             "category": "general",
             "position": 0,
         }

@@ -81,7 +81,9 @@ def test_build_seed_counts_and_ids() -> None:
     assert "classification:priority:03" in ids
     assert set(bundle.masters) == {
         "categories", "priorities", "support-teams", "statuses", "handling-types", "inquiry-types",
+        "faqs",
     }  # fmt: skip
+    assert bundle.masters["faqs"][0]["faq_id"] == "FAQ-01"
     assert len(bundle.masters["inquiry-types"]) == 6
 
 

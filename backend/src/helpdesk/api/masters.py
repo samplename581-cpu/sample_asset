@@ -19,6 +19,7 @@ class MasterName(StrEnum):
     statuses = "statuses"
     handling_types = "handling-types"
     inquiry_types = "inquiry-types"
+    faqs = "faqs"
 
 
 def read_master(settings: Settings, key: str) -> list[dict[str, Any]]:

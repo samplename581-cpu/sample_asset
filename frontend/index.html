@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Helpdesk Support</title>
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=26" />
 </head>
 <body>
   <header class="topbar">
@@ -20,6 +20,15 @@
     <!-- 左ペイン: Ticket一覧 -->
     <aside class="pane-left">
       <div id="statusTabs" class="status-tabs" role="tablist" aria-label="ステータスで絞り込み"></div>
+      <div class="sort-bar">
+        <label>並べ替え
+          <select id="sortKey">
+            <option value="time">受付日時</option>
+            <option value="priority">緊急度</option>
+          </select>
+        </label>
+        <button id="sortDir" type="button" class="btn-sort" aria-label="並び順を切り替える">降順 ↓</button>
+      </div>
       <ul id="ticketList" class="ticket-list">
         <li class="placeholder">読み込み中</li>
       </ul>
@@ -134,6 +143,24 @@
           <p id="photoNote" class="muted hidden">写真あり（このチケットでは表示できません。メールで確認してください）</p>
         </section>
 
+        <!-- 分類（お客様の文面と分けて、見落とさないよう別の枠にする） -->
+        <section class="card" aria-labelledby="classTitle">
+          <div class="card-head">
+            <h2 id="classTitle">分類</h2>
+          </div>
+          <div id="classFields" class="edit-grid">
+            <label>カテゴリ<select data-field="category" data-master="categories" data-key="category_name"></select></label>
+            <label>緊急度<select data-field="priority" data-master="priorities" data-key="priority_name"></select></label>
+            <label>対応区分<select data-field="handling_type" data-master="handling-types" data-key="handling_type_name"></select></label>
+            <label>担当<select data-field="assigned_team" data-master="support-teams" data-key="team_name"></select></label>
+            <label>FAQ番号<select data-field="faq_id" data-master="faqs" data-key="faq_id" data-text="faq_question"></select></label>
+          </div>
+          <div class="class-actions">
+            <button id="btnSaveClass" class="btn-outline" type="button" disabled>分類を保存</button>
+            <span id="classResult" class="meta-text" aria-live="polite"></span>
+          </div>
+        </section>
+
         <!-- 関連文書（FAQ・分類基準）。開いた時点で表示する -->
         <section class="card" aria-labelledby="relatedTitle">
           <div class="card-head">
@@ -150,7 +177,7 @@
           </div>
           <p id="similarNote" class="note hidden"></p>
           <ul id="similarList" class="similar-list"></ul>
-          <p id="similarEmpty" class="muted">過去データとの連携後に、ここに似た過去の問い合わせが表示されます。</p>
+          <p id="similarEmpty" class="muted">似た過去の問い合わせは見つかりませんでした</p>
         </section>
 
         <div class="action-row">
@@ -177,7 +204,7 @@
               <div class="ai-row">
                 <span class="ai-label">分類</span>
                 <span id="aiCategory"></span>
-                <button id="btnApplySuggestion" class="btn-outline" type="button">この分類を適用</button>
+                <button id="btnApplySuggestion" class="btn-outline" type="button">この分類を使う</button>
               </div>
               <p id="applyResult" class="meta-text" aria-live="polite"></p>
             </div>
@@ -218,6 +245,6 @@
     </main>
   </div>
 
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=26"></script>
 </body>
 </html>

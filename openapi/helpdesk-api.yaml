@@ -145,7 +145,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [categories, priorities, support-teams, statuses, handling-types, inquiry-types]
+            enum: [categories, priorities, support-teams, statuses, handling-types, inquiry-types, faqs]
       responses:
         "200":
           description: Master entries

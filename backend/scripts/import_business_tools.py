@@ -641,6 +641,11 @@ def build_seed(source_dir: Path) -> SeedBundle:
         "statuses": _ordered(STATUS_IDS, statuses, "status"),
         "handling-types": _ordered(HANDLING_TYPE_IDS, handlings, "handling_type"),
         "inquiry-types": inquiry_type_items,
+        # 画面の FAQ番号の選択肢（番号と質問）
+        "faqs": sorted(
+            ({"faq_id": d["faq_id"], "faq_question": d["title"]} for d in faq_docs),
+            key=lambda x: x["faq_id"],
+        ),
     }
     tickets_app = [
         {k: (None if k in _APP_HIDDEN_FIELDS else v) for k, v in t.items()} for t in tickets

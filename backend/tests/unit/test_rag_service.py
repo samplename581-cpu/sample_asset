@@ -37,7 +37,7 @@ def _make_store_with_chunks(n: int, dim: int = 64, score_value: float = 1.0) -> 
             text=f"text {i}",
             title=f"Title {i}",
             source="manual",
-            document_type="manual",
+            document_type="faq",
             category=None,
             position=i,
         )
@@ -89,7 +89,7 @@ async def test_citation_allowlist_filters_unknown_ids() -> None:
             text=texts[i],
             title=f"Title {i}",
             source="manual",
-            document_type="manual",
+            document_type="faq",
             category=None,
             position=i,
         )
@@ -152,7 +152,7 @@ async def test_citation_contains_chunk_id_and_score() -> None:
             text=query_text,
             title="テストドキュメント",
             source="manual.md",
-            document_type="manual",
+            document_type="faq",
             category=None,
             position=0,
         )
@@ -209,7 +209,7 @@ async def test_mock_llm_response_contains_mock_marker() -> None:
             text=texts[i],
             title=f"Title {i}",
             source="manual",
-            document_type="manual",
+            document_type="faq",
             category=None,
             position=i,
         )
