@@ -3,7 +3,7 @@
 ======================================== */
 
 const CONFIG = {
-  SHEET_NAME: "問い合わせ管理",
+  SHEET_NAME: "問い合わせ管理", // 月別シート名の接頭辞・旧シート名
   ERROR_SHEET_NAME: "エラーログ",
 
   // ★GoogleドライブのフォルダIDを入力
@@ -127,16 +127,6 @@ function importGmailToSheet() {
 
     ss = getSpreadsheet();
 
-    const sheet = ss.getSheetByName(
-      CONFIG.SHEET_NAME
-    );
-
-    if (!sheet) {
-      throw new Error("問い合わせ管理シートがありません");
-    }
-
-    validateHeaders(sheet);
-
     const startedAt = Date.now();
     const mailLabels = ensureMailLabels();
     // メール単位の検索。転記済み・停止・対象外はGmail側で除外する。
@@ -146,29 +136,11 @@ function importGmailToSheet() {
       return;
     }
 
-    const lastRow = sheet.getLastRow();
-
-    const registeredIds = new Set();
-    const registeredNumbers = new Set();
-
-    // 登録済みメールID・受付番号を取得
-    if (lastRow > 1) {
-
-      const rows = sheet.getRange(
-        2, 1, lastRow - 1, HEADERS.length
-      ).getDisplayValues();
-
-      rows.forEach(row => {
-
-        if (row[0]) {
-          registeredNumbers.add(row[0].trim());
-        }
-
-        if (row[15]) {
-          registeredIds.add(row[15]);
-        }
-      });
-    }
+    // 新規候補があるときだけ、全月と未移行の旧シートを照合する。
+    const registered = collectRegisteredKeys(getManagementSheets(ss, true));
+    const registeredIds = registered.ids;
+    const registeredNumbers = registered.numbers;
+    const touchedSheets = new Set();
 
     let added = 0;
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -218,6 +190,9 @@ function importGmailToSheet() {
           ? parseReceptionDate(data["受付日時"])
           : "";
 
+        step = "月別シート準備";
+        const sheet = getOrCreateMonthlySheet(ss, receptionDate);
+        touchedSheets.add(sheet);
         step = "スプレッドシート登録";
 
         const row = [
@@ -251,6 +226,7 @@ function importGmailToSheet() {
             sheet.getMaxRows(), 100
           );
           applyColors(sheet);
+          updateFilter(sheet);
         }
 
         const range = sheet.getRange(
@@ -338,11 +314,10 @@ function importGmailToSheet() {
     }
 
     // 新規登録があった場合のみ自動ソート
-    if (added > 0 && CONFIG.AUTO_SORT) {
-      sortRows(sheet, false);
-    }
-
-    updateFilter(sheet);
+    touchedSheets.forEach(sheet => {
+      if (CONFIG.AUTO_SORT) sortRows(sheet, false);
+      updateFilter(sheet);
+    });
 
     console.log("新規登録件数：" + added);
 
@@ -363,6 +338,226 @@ function importGmailToSheet() {
 
     lock.releaseLock();
   }
+}
+
+
+/* ========================================
+   月別管理・旧管理表の移行
+======================================== */
+
+function isMonthlySheetName(name) {
+  const prefix = CONFIG.SHEET_NAME + "_";
+  if (!name.startsWith(prefix)) return false;
+  const suffix = name.slice(prefix.length);
+  return suffix === "日時未確認" || /^\d{4}-(0[1-9]|1[0-2])$/.test(suffix);
+}
+
+function getMonthlySheetName(date) {
+  // 受付日時が空欄・不明な場合は勝手に年月を推測しない。
+  const month = date instanceof Date && !isNaN(date.getTime())
+    ? Utilities.formatDate(date, CONFIG.TIMEZONE, "yyyy-MM") : "日時未確認";
+  return CONFIG.SHEET_NAME + "_" + month;
+}
+
+function getManagementSheets(ss, includeLegacy) {
+  return ss.getSheets().filter(sheet => isMonthlySheetName(sheet.getName()) ||
+    (includeLegacy && sheet.getName() === CONFIG.SHEET_NAME));
+}
+
+function collectRegisteredKeys(sheets) {
+  const ids = new Set();
+  const numbers = new Set();
+  sheets.forEach(sheet => {
+    validateHeaders(sheet);
+    const count = sheet.getLastRow() - 1;
+    if (count < 1) return;
+    // 重複判定は月をまたいで行う。不要な問い合わせ本文は取得しない。
+    sheet.getRange(2, 1, count, 1).getDisplayValues().forEach(row => {
+      if (row[0].trim()) numbers.add(row[0].trim());
+    });
+    sheet.getRange(2, COL.MAIL_ID, count, 1).getDisplayValues().forEach(row => {
+      if (row[0]) ids.add(row[0]);
+    });
+  });
+  return {ids, numbers};
+}
+
+function getOrCreateMonthlySheet(ss, date) {
+  const name = getMonthlySheetName(date);
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    // 新規シートを作成した際も、色・プルダウン・非表示列などを設定する。
+    sheet = ss.insertSheet(name);
+    try {
+      initializeMainSheet(sheet);
+      SpreadsheetApp.flush();
+    } catch (error) {
+      // 次回また初期化できるように、今回作成した空のシートだけを削除する。
+      try { ss.deleteSheet(sheet); } catch (cleanupError) {
+        console.error("月別シート初期化後の削除失敗：" + cleanupError.message);
+      }
+      throw error;
+    }
+  } else {
+    validateHeaders(sheet);
+  }
+  return sheet;
+}
+
+function getActiveManagementSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss && ss.getActiveSheet();
+  if (!sheet || (!isMonthlySheetName(sheet.getName()) && sheet.getName() !== CONFIG.SHEET_NAME)) {
+    throw new Error("並べ替えたい月別の問い合わせ管理シートを開いてください");
+  }
+  validateHeaders(sheet);
+  return sheet;
+}
+
+// 既存データ移行は自動実行では行わない。管理者がメニューから実行する。
+// 途中停止時も元データを残す。同じ受付番号・メールIDのコピーは再作成しない。
+function migrateLegacySheet() {
+  const ui = SpreadsheetApp.getUi();
+  if (ui.alert("旧管理表の月別移行",
+      "他の担当者の編集が終了し、バックアップ済みであることを確認してください。旧管理表を月別にコピーします。全件確認後、旧管理表は非表示のバックアップとして残ります。実行しますか？",
+      ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  const startedAt = Date.now();
+  let copied = 0;
+  let result = "";
+  let ss = null;
+  try {
+    ss = SpreadsheetApp.getActiveSpreadsheet();
+    const source = ss.getSheetByName(CONFIG.SHEET_NAME);
+    if (!source) {
+      result = "移行対象の旧管理表がありません。";
+    } else {
+      validateHeaders(source);
+      const last = source.getLastRow();
+      const values = last > 1 ? source.getRange(2, 1, last - 1, HEADERS.length).getValues() : [];
+      const displays = last > 1 ? source.getRange(2, 1, last - 1, HEADERS.length).getDisplayValues() : [];
+      // 移行先の重複キーを全月から取得する。衝突時は上書きせず停止する。
+      const byNumber = new Map();
+      const byId = new Map();
+      const targets = new Map();
+      getManagementSheets(ss, false).forEach(sheet => {
+        validateHeaders(sheet);
+        targets.set(sheet.getName(), sheet);
+        const n = sheet.getLastRow() - 1;
+        if (n < 1) return;
+        const rows = sheet.getRange(2, 1, n, HEADERS.length).getDisplayValues();
+        const dates = sheet.getRange(2, 2, n, 1).getValues();
+        rows.forEach((row, i) => {
+          const entry = {sheet, row: i + 2, number: row[0].trim(), id: row[COL.MAIL_ID-1], data: row, date: dates[i][0]};
+          if (entry.number) {
+            if (byNumber.has(entry.number)) throw new Error("月別シート間で受付番号が重複：" + entry.number);
+            byNumber.set(entry.number, entry);
+          }
+          if (entry.id) {
+            if (byId.has(entry.id)) throw new Error("月別シート間でメールIDが重複：" + entry.id);
+            byId.set(entry.id, entry);
+          }
+        });
+      });
+      const seenNumbers = new Set();
+      const seenIds = new Set();
+      // 全件のキーを先に検証して、移行元の不整合による無言の取りこぼしを防ぐ。
+      const entries = displays.map((row, i) => {
+        const number = row[0].trim();
+        const id = row[COL.MAIL_ID-1];
+        if (!number) {
+          if (row.some(Boolean)) throw new Error("旧管理表の" + (i+2) + "行目：受付番号が空欄です");
+          return null;
+        }
+        if (seenNumbers.has(number) || (id && seenIds.has(id))) throw new Error("旧管理表の重複：" + number);
+        seenNumbers.add(number);
+        if (id) seenIds.add(id);
+        let date = values[i][1];
+        // 年を含む文字列だけ厳密に変換する。年不明の文字列は原文のまま保留する。
+        if (typeof date === "string" && date.trim()) {
+          try { date = parseReceptionDate(date); } catch (error) { date = ""; }
+        }
+        const name = getMonthlySheetName(date);
+        const n = byNumber.get(number);
+        const m = id ? byId.get(id) : null;
+        const existing = n || m;
+        if (existing) {
+          if ((n && m && n !== m) || existing.number !== number || existing.id !== id ||
+              existing.sheet.getName() !== name) {
+            throw new Error("移行先と受付番号・メールID・年月が衝突：" + number);
+          }
+          // 再開時の安全確認：変動するQ/Sを除いて元データと一致すること。
+          // B列は文字列から日時への変換時に表示形式が変わることがある。
+          const compareCols = [0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,17];
+          if (compareCols.some(c => existing.data[c] !== row[c])) {
+            throw new Error("移行元と移行先の内容が異なります。確認してから再実行：" + number);
+          }
+          const destDate = existing.date;
+          if (date instanceof Date ? !(destDate instanceof Date && destDate.getTime() === date.getTime()) :
+              existing.data[1] !== row[1]) throw new Error("移行元と移行先の受付日時が異なります：" + number);
+        }
+        return {number,id,date,name,sourceRow:i+2,existing,data:row};
+      }).filter(Boolean);
+      let paused = false;
+      for (const entry of entries) {
+        if (entry.existing) continue;
+        if (Date.now() - startedAt >= CONFIG.RUN_BUDGET_MS) { paused = true; break; }
+        let sheet = targets.get(entry.name);
+        if (!sheet) {
+          sheet = getOrCreateMonthlySheet(ss, entry.date);
+          targets.set(entry.name, sheet);
+        }
+        const row = sheet.getLastRow() + 1;
+        if (row > sheet.getMaxRows()) {
+          sheet.insertRowsAfter(sheet.getMaxRows(), 100);
+          applyColors(sheet);
+          updateFilter(sheet);
+        }
+        const dest = sheet.getRange(row, 1, 1, HEADERS.length);
+        try {
+          source.getRange(entry.sourceRow, 1, 1, HEADERS.length).copyTo(dest);
+          if (entry.date instanceof Date) sheet.getRange(row,2).setValue(entry.date).setNumberFormat("MM/dd HH:mm");
+          applyDropdowns(sheet,row,1);
+          setWaitingTime(sheet,row);
+          SpreadsheetApp.flush();
+          const actual = dest.getDisplayValues()[0];
+          const compareCols = [0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,17];
+          if (compareCols.some(c => actual[c] !== entry.data[c])) {
+            throw new Error("コピー後の内容確認に失敗：" + entry.number);
+          }
+          const destDate = sheet.getRange(row,2).getValue();
+          if (entry.date instanceof Date ? !(destDate instanceof Date && destDate.getTime() === entry.date.getTime()) :
+              actual[1] !== entry.data[1]) throw new Error("コピー後の受付日時確認に失敗：" + entry.number);
+          copied++;
+        } catch (error) {
+          dest.clearContent();
+          SpreadsheetApp.flush();
+          throw error;
+        }
+      }
+      if (paused) {
+        result = "今回コピー：" + copied + "件。時間上限に近いため一時停止しました。旧表は残っています。編集せず同じメニューを再実行してください。";
+      } else {
+        // コピー完了後も旧データを削除しない。名称を変えて重複照合の対象外とする。
+        // 同名のバックアップが存在する場合は別名にする。
+        let backupName = CONFIG.SHEET_NAME + "_移行前バックアップ";
+        let suffix = 2;
+        while (ss.getSheetByName(backupName)) backupName = CONFIG.SHEET_NAME + "_移行前バックアップ_" + suffix++;
+        SpreadsheetApp.flush();
+        ss.setActiveSheet(getOrCreateMonthlySheet(ss, new Date()));
+        source.setName(backupName);
+        source.hideSheet();
+        result = "移行完了：" + entries.length + "件（今回コピー " + copied + "件）。旧管理表は「" + backupName + "」として残しました。今後は月別シートを使用してください。";
+      }
+    }
+  } catch (error) {
+    if (ss) logError(ss,"","","","月別シート移行",error);
+    result = "移行停止（今回コピー " + copied + "件）：" + (error.message || String(error)) + "。旧データは削除していません。";
+  } finally {
+    lock.releaseLock();
+  }
+  ui.alert(result);
 }
 
 
@@ -965,7 +1160,7 @@ function sortByPriority() {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    const sheet = getSpreadsheet().getSheetByName(CONFIG.SHEET_NAME);
+    const sheet = getActiveManagementSheet();
     validateHeaders(sheet);
     const lastRow = sheet.getLastRow();
     if (lastRow <= 2) return;
@@ -1002,8 +1197,7 @@ function manualSort(ascending) {
 
   try {
 
-    const sheet = getSpreadsheet()
-      .getSheetByName(CONFIG.SHEET_NAME);
+    const sheet = getActiveManagementSheet();
 
     validateHeaders(sheet);
     sortRows(sheet, ascending);
@@ -1231,13 +1425,9 @@ function setupTrigger() {
       logError(ss, "", "", "", "保存先フォルダ確認", error);
     }
 
-    let sheet = ss.getSheetByName(CONFIG.SHEET_NAME);
-
-    if (!sheet) {
-      sheet = ss.insertSheet(CONFIG.SHEET_NAME);
-    }
-
-    initializeMainSheet(sheet);
+    // 旧シートは移行前のまま保持。既存の月別シートも設定を更新する。
+    getManagementSheets(ss, true).forEach(initializeMainSheet);
+    getOrCreateMonthlySheet(ss, new Date());
 
     if (!ss.getSheetByName(CONFIG.ERROR_SHEET_NAME)) {
       ss.insertSheet(CONFIG.ERROR_SHEET_NAME);
@@ -1302,6 +1492,7 @@ function onOpen() {
     )
     .addItem("優先順位：高い順（緊急度・経過時間）", "sortByPriority")
     .addSeparator()
+    .addItem("旧管理表を月別に移行（管理者用）", "migrateLegacySheet")
     .addItem("エラーメールの再試行回数をリセット（管理者用）", "resetMailRetry")
     .addSeparator()
     .addItem(
