@@ -365,10 +365,24 @@ function parsePastCase(c) {
 async function loadSimilar(ticket) {
   renderSimilar({ note: "", items: [] });
   try {
+    // 重複除去のため多めに取得し、自分自身・同一内容を除外してから上位3件に絞る
     const data = await apiFetch("/search", { method: "POST",
-      body: JSON.stringify({ query: ticketQuery(ticket), top_k: 3, document_types: ["past_case"] }) });
+      body: JSON.stringify({ query: ticketQuery(ticket), top_k: 10, document_types: ["past_case"] }) });
     if (currentTicket?.ticket_id !== ticket.ticket_id) return;
-    renderSimilar({ note: "", items: data.items.map(parsePastCase) });
+    const seen = new Set();
+    const items = data.items
+      .map(parsePastCase)
+      .filter(m => {
+        // 自分自身を除外
+        if (m.ticket_id === ticket.ticket_id) return false;
+        // 同じ問い合わせで扱い（カテゴリ・対応区分・FAQ番号）も同じものだけを重複とみなす。扱いが違う例は残す
+        const key = [m.description.trim(), m.category, m.handling_type, m.faq_id].join("|");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 3);
+    renderSimilar({ note: "", items });
   } catch (e) {
     if (currentTicket?.ticket_id !== ticket.ticket_id) return;
     renderSimilar({ note: "似た過去の問い合わせを取得できませんでした: " + e.message, items: [] });
