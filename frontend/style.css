@@ -1,8 +1,8 @@
 /* ---- reset & base ---- */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg: #f6f7f9; --surface: #ffffff; --border: #e3e6ea; --border-soft: #eef0f3;
-  --text: #1f2328; --sub: #57606a; --accent: #1d4ed8; --accent-weak: #eff4ff; --accent-line: #c7d4f5;
+  --bg: #f4f8f5; --surface: #ffffff; --border: #d8e8dc; --border-soft: #eaf3ec;
+  --text: #1f2328; --sub: #4a6153; --accent: #1a7a3c; --accent-weak: #eaf6ee; --accent-line: #b2d9bf;
 }
 body { font-family: "Noto Sans JP", -apple-system, "Segoe UI", system-ui, sans-serif; font-size: 14px;
        line-height: 1.6; color: var(--text); background: var(--bg); }
@@ -23,8 +23,8 @@ textarea { font-family: inherit; }
 /* ---- buttons ---- */
 .btn-primary { min-height: 40px; padding: 0 18px; background: var(--accent); color: #fff; border: none;
                border-radius: 8px; font-size: 14px; font-weight: 500; }
-.btn-primary:hover { background: #1e40af; }
-.btn-primary:disabled { background: #93a5d8; cursor: default; }
+.btn-primary:hover { background: #15692f; }
+.btn-primary:disabled { background: #80bb97; cursor: default; }
 .btn-large { min-height: 44px; padding: 0 22px; font-size: 15px; }
 .btn-secondary { min-height: 40px; padding: 0 16px; background: var(--surface); color: var(--text);
                  border: 1px solid #c9ced6; border-radius: 8px; font-size: 14px; }
@@ -57,8 +57,8 @@ textarea { font-family: inherit; }
 .ticket-item { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 14px 16px; text-align: left;
                border: none; border-bottom: 1px solid var(--border-soft); border-left: 3px solid transparent;
                background: var(--surface); color: var(--text); }
-.ticket-item:hover { background: #f7f9fd; }
-.ticket-item.active { border-left-color: var(--accent); background: #f3f6fd; }
+.ticket-item:hover { background: #f3f8f5; }
+.ticket-item.active { border-left-color: var(--accent); background: #eaf4ee; }
 .ticket-item .row { display: flex; align-items: center; gap: 8px; }
 .ticket-item .t-id { font-size: 12px; color: var(--sub); font-variant-numeric: tabular-nums; }
 .ticket-item .t-ago { margin-left: auto; font-size: 12px; color: var(--sub); }
