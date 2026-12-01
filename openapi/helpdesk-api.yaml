@@ -111,6 +111,30 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "422": {$ref: "#/components/responses/ValidationError"}
+  /tickets/{ticket_id}/sheet:
+    parameters:
+      - name: ticket_id
+        in: path
+        required: true
+        schema: {type: string, pattern: "^[A-Z0-9][A-Z0-9_-]{2,39}$"}
+    post:
+      operationId: pushTicketToSheet
+      tags: [tickets]
+      description: 担当者が確定した分類・ステータスを、メール転記スプシの同じ受付番号の行へ書き戻す。空の項目は送らない。
+      responses:
+        "200":
+          description: 書き戻しの結果。disabled はスプシ連携が未設定。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result, written, rejected]
+                properties:
+                  result: {type: string, enum: [updated, not_found, disabled]}
+                  written: {type: array, items: {type: string}}
+                  rejected: {type: array, items: {type: string}}
+        "404": {description: チケットが無い}
+        "503": {description: スプシへの反映に失敗}
   /masters/{master_name}:
     get:
       operationId: getMaster

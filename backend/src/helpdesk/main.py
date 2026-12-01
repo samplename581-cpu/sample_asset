@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import json
 import logging
 import time
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from helpdesk.adapters.embedding_mock import MockEmbeddingAdapter
 from helpdesk.adapters.factory import create_llm
-from helpdesk.adapters.sheet_tickets import run_sheet_sync
+from helpdesk.adapters.sheet_tickets import push_fields, run_sheet_sync
 from helpdesk.adapters.ticket_json import JsonTicketRepository
 from helpdesk.adapters.vector_numpy import NumpyVectorStore
 from helpdesk.api.health import router as health_router
@@ -188,7 +189,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.rag_service = _load_rag_service(settings)
     app.state.llm = create_llm(settings)
     sync_task: asyncio.Task[None] | None = None
+    app.state.sheet_push = None
     if settings.SHEET_SYNC_URL and settings.SHEET_SYNC_TOKEN:
+        app.state.sheet_push = functools.partial(
+            push_fields, settings.SHEET_SYNC_URL, settings.SHEET_SYNC_TOKEN
+        )
         sync_task = asyncio.create_task(
             run_sheet_sync(
                 app.state.ticket_repository,

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Any
 
 import pytest
+from helpdesk.adapters import sheet_tickets
 from helpdesk.adapters.sheet_tickets import rows_to_tickets
 from helpdesk.adapters.ticket_json import JsonTicketRepository
 from helpdesk.config import Settings
@@ -91,3 +93,69 @@ def test_add_new_tickets_never_overwrites(tmp_seed_dir: Path, tmp_runtime_dir: P
 def test_sheet_sync_settings_are_validated(url: str, token: str | None) -> None:
     with pytest.raises(ValueError):
         Settings(SHEET_SYNC_URL=url, SHEET_SYNC_TOKEN=token)
+
+
+class _FakeResponse:
+    def __init__(self, body: str) -> None:
+        self._body = body.encode("utf-8")
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self._body
+
+
+def test_push_fields_sends_token_in_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: dict[str, Any] = {}
+
+    def fake_urlopen(req: Any, timeout: int) -> _FakeResponse:
+        sent["url"], sent["method"], sent["body"] = req.full_url, req.get_method(), req.data
+        return _FakeResponse('{"result": "updated", "written": ["category"], "rejected": []}')
+
+    monkeypatch.setattr(sheet_tickets.urllib.request, "urlopen", fake_urlopen)
+    res = sheet_tickets.push_fields("https://example.com/exec", "secret-token", "Q1", {"category": "配送関連"})
+    assert res == {"result": "updated", "written": ["category"], "rejected": []}
+    assert sent["method"] == "POST"
+    assert "secret-token" not in sent["url"]  # 合言葉は URL に載せない
+    assert json.loads(sent["body"]) == {"token": "secret-token", "ticket_id": "Q1", "fields": {"category": "配送関連"}}
+
+    monkeypatch.setattr(sheet_tickets.urllib.request, "urlopen", lambda req, timeout: _FakeResponse('{"error": "unauthorized"}'))
+    with pytest.raises(ValueError):
+        sheet_tickets.push_fields("https://example.com/exec", "t", "Q1", {})
+
+
+def test_sheet_endpoint_sends_only_filled_fields(
+    tmp_seed_dir: Path, tmp_runtime_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+    from helpdesk.config import get_settings
+    from helpdesk.main import app
+
+    monkeypatch.setenv("SEED_DATA_DIR", str(tmp_seed_dir))
+    monkeypatch.setenv("TICKET_SEED_FILE", "tickets.json")
+    monkeypatch.setenv("RUNTIME_DATA_DIR", str(tmp_runtime_dir))
+    monkeypatch.setenv("SHEET_SYNC_URL", "")
+    get_settings.cache_clear()
+    calls: list[tuple[str, dict[str, str]]] = []
+    with TestClient(app) as client:
+        assert client.post("/api/v1/tickets/TKT-00000001/sheet").json()["result"] == "disabled"
+
+        def fake_push(ticket_id: str, fields: dict[str, str]) -> dict[str, Any]:
+            calls.append((ticket_id, fields))
+            return {"result": "updated", "written": list(fields), "rejected": []}
+
+        app.state.sheet_push = fake_push
+        res = client.post("/api/v1/tickets/TKT-00000001/sheet")
+        assert res.status_code == 200 and res.json()["result"] == "updated"
+        # 空の項目（担当など）は送らない
+        assert calls == [("TKT-00000001", {"category": "配送関連", "priority": "中", "status": "未対応"})]
+
+        def broken_push(ticket_id: str, fields: dict[str, str]) -> dict[str, Any]:
+            raise OSError("network down")
+
+        app.state.sheet_push = broken_push
+        assert client.post("/api/v1/tickets/TKT-00000001/sheet").status_code == 503

@@ -1,6 +1,6 @@
 """メール転記スプシ（GAS の doGet が返す JSON）からチケットを取り込む。
 
-スプシは読むだけで、アプリでの分類・ステータス変更は書き戻さない。
+取り込みは新しい受付番号の追加だけ。分類・ステータスの書き戻しは push_fields（doPost）で行う。
 """
 
 from __future__ import annotations
@@ -104,6 +104,29 @@ def fetch_rows(url: str, token: str) -> list[Any]:
         raise ValueError("Unexpected sheet response")
     rows: list[Any] = payload["rows"]
     return rows
+
+
+def push_fields(url: str, token: str, ticket_id: str, fields: dict[str, str]) -> dict[str, Any]:
+    """GAS の doPost に、受付番号の行の分類・ステータスを書き換えてもらう。
+
+    合言葉は URL ではなく本文で送る（URL はログに残りやすいため）。
+    戻り値: {"result": "updated"|"not_found", "written": [...], "rejected": [...]}
+    """
+    body = json.dumps(
+        {"token": token, "ticket_id": ticket_id, "fields": fields}, ensure_ascii=False
+    ).encode("utf-8")
+    req = urllib.request.Request(  # noqa: S310 — https 以外は Settings で拒否済み
+        url, data=body, headers={"Content-Type": "application/json"}, method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS) as res:  # noqa: S310
+        payload = json.loads(res.read().decode("utf-8"))
+    if not isinstance(payload, dict) or payload.get("result") not in ("updated", "not_found"):
+        raise ValueError("Unexpected sheet response")
+    return {
+        "result": payload["result"],
+        "written": [str(x) for x in payload.get("written") or [] if isinstance(x, str)],
+        "rejected": [str(x) for x in payload.get("rejected") or [] if isinstance(x, str)],
+    }
 
 
 async def run_sheet_sync(

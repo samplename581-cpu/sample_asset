@@ -1,8 +1,12 @@
+import logging
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
+from pydantic import BaseModel
 
 from helpdesk.api.masters import read_master
 from helpdesk.config import Settings, get_settings
-from helpdesk.domain.errors import NotFoundError, ValidationError
+from helpdesk.domain.errors import NotFoundError, ProviderError, ValidationError
 from helpdesk.domain.models import Ticket, TicketCreate, TicketPage, TicketUpdate
 from helpdesk.services.ticket_service import TicketService
 
@@ -11,6 +15,8 @@ _TICKET_ID_PATH = Path(
     pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$",
     description="Ticket ID (e.g. DEV-001, TKT-00000001)",
 )
+
+logger = logging.getLogger("helpdesk.api.tickets")
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -79,3 +85,35 @@ def update_ticket(
     # Accept application/merge-patch+json or application/json
     service = get_ticket_service(request)
     return service.update_ticket(ticket_id, data)
+
+
+# スプシへ書き戻してよい項目（担当者が確定した分類とステータスだけ）
+_SHEET_WRITABLE_FIELDS = ("category", "priority", "handling_type", "assigned_team", "faq_id", "status")
+
+
+class SheetPushResult(BaseModel):
+    """スプシへの書き戻し結果。disabled はスプシ連携が未設定。"""
+
+    result: Literal["updated", "not_found", "disabled"]
+    written: list[str] = []
+    rejected: list[str] = []
+
+
+@router.post("/{ticket_id}/sheet", response_model=SheetPushResult)
+def push_ticket_to_sheet(
+    request: Request,
+    ticket_id: str = _TICKET_ID_PATH,
+) -> SheetPushResult:
+    """担当者が確定した分類・ステータスを、メール転記スプシの同じ受付番号の行へ書き戻す。"""
+    ticket = get_ticket_service(request).get_ticket(ticket_id)
+    push = getattr(request.app.state, "sheet_push", None)  # スプシ連携が未設定なら None
+    if push is None:
+        return SheetPushResult(result="disabled")
+    # 空の項目は送らない（スプシで人が入れた値を消さないため）
+    fields = {k: v for k in _SHEET_WRITABLE_FIELDS if (v := getattr(ticket, k))}
+    try:
+        res = push(ticket_id, fields)
+    except Exception as exc:
+        logger.error("Sheet push failed: error_type=%s", exc.__class__.__name__)
+        raise ProviderError("スプシへの反映に失敗しました") from exc
+    return SheetPushResult(**res)

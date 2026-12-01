@@ -179,3 +179,5 @@ textarea { font-family: inherit; }
                         background: var(--surface); color: var(--sub); font-size: 13px; }
 .status-switch button:first-child { border-left: none; }
 .status-switch button[aria-checked="true"] { background: var(--accent); color: #fff; font-weight: 700; }
+.sheet-result { flex-basis: 100%; }
+.sheet-result:empty { display: none; }

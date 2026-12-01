@@ -53,6 +53,11 @@ function setPriority(elem, priority) {
   elem.className = "prio " + (PRIORITY_CLASS[p] || "prio-none");
 }
 
+function scrollToEl(target) {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+}
+
 function timeAgo(iso) {
   const min = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
   if (min < 60) return `${min}分前`;
@@ -188,15 +193,37 @@ async function changeStatus(name) {
     }
     renderTabs();
     renderList();
+    $("statusResult").textContent = "反映中";
+    $("statusResult").textContent = await pushToSheet(updated.ticket_id);
   } catch (e) {
     // 409 は別の画面などで先に更新された場合。最新を読み直してもらう
     showError("ステータスを変更できませんでした: " + e.message);
   }
 }
 
+// ── スプシへの書き戻し（担当者が確定した分類・ステータスだけ） ─────────────────
+const FIELD_LABEL = { category: "カテゴリ", priority: "緊急度", handling_type: "対応区分",
+                      assigned_team: "担当", faq_id: "FAQ番号", status: "ステータス" };
+
+async function pushToSheet(ticketId) {
+  try {
+    const r = await apiFetch(`/tickets/${ticketId}/sheet`, { method: "POST" });
+    if (r.result === "disabled") return "";
+    if (r.result === "not_found") return "スプシにこの受付番号が無いため、アプリにだけ反映しました";
+    if (r.rejected.length) {
+      return "スプシに反映できなかった項目: " + r.rejected.map(k => FIELD_LABEL[k] || k).join("、")
+        + "（スプシの選択肢にない値です）";
+    }
+    return "スプシにも反映しました";
+  } catch (e) {
+    return "アプリには反映しました。スプシへの反映に失敗しました: " + e.message;
+  }
+}
+
 function selectTicket(ticket) {
   currentTicket = ticket;
   currentSuggestion = null;
+  $("statusResult").textContent = "";
   clearError();
   inquiryForm.classList.add("hidden");
   ticketList.querySelectorAll(".ticket-item").forEach(b => b.classList.toggle("active", b.dataset.id === ticket.ticket_id));
@@ -329,6 +356,7 @@ btnDraft.addEventListener("click", async () => {
   btnDraft.classList.add("hidden");
   draftSection.classList.add("hidden");
   loadingBox.classList.remove("hidden");
+  scrollToEl(loadingBox);
 
   try {
     const data = await apiFetch("/answers/draft", {
@@ -339,6 +367,7 @@ btnDraft.addEventListener("click", async () => {
     renderDraft(ticket, data);
     loadingBox.classList.add("hidden");
     draftSection.classList.remove("hidden");
+    scrollToEl(draftSection);
   } catch (e) {
     loadingBox.classList.add("hidden");
     btnDraft.classList.remove("hidden");
@@ -391,8 +420,8 @@ function renderDraft(ticket, data) {
   // 下書き（お客様への回答 ／ 担当部署への転送文）
   const greeting = ticket.customer_name ? `${ticket.customer_name} 様\n\n` : "お客様\n\n";
   drafts = {
-    customer: `件名：Re: ${ticket.title || "お問い合わせの件"}\n\n${greeting}${data.draft_answer || ""}\n\n---\n問い合わせ窓口担当\n`,
-    forward: data.forward_draft || null,
+    customer: `件名：Re: ${ticket.product_name ? `${ticket.product_name}についてのお問い合わせ` : "お問い合わせの件"}\n\n${greeting}${data.draft_answer || ""}\n\n---\n問い合わせ窓口担当\n`,
+    forward: data.forward_draft ? buildForward(ticket, s, data.forward_draft) : null,
   };
   draftTab = "customer";
   renderDraftTabs(s);
@@ -404,6 +433,30 @@ function renderDraft(ticket, data) {
 
   const meta = data.metadata || {};
   $("draftMeta").textContent = `Model: ${meta.model || "—"} ／ Request ID: ${meta.request_id || "—"}`;
+}
+
+// 転送文: 本文だけ LLM が書き、件名・受付番号・注文番号などはチケットのデータから機械的に付ける
+// （注文番号などは LLM に渡していないので、ここで画面側が足す）
+function buildForward(ticket, s, body) {
+  const team = s?.assigned_team || "担当部署";
+  const prio = s?.priority ? `（緊急度 ${s.priority}）` : "";
+  const head = (ticket.title || "").split(": ").pop();
+  return [
+    `件名：【転送】${ticket.ticket_id} ${head}${prio}`,
+    "",
+    `${team}さま`,
+    "",
+    "お疲れさまです。窓口です。以下の問い合わせの対応をお願いします。",
+    "",
+    body.trim(),
+    "",
+    `受付番号: ${ticket.ticket_id} ／ 受付: ${formatReceived(ticket.created_at)}`,
+    `商品: ${ticket.product_name || "—"} ／ 注文番号: ${ticket.order_number || "なし"}`,
+    `写真: ${ticket.has_attachment ? "あり（管理シートの添付画像を参照）" : "なし"}`,
+    "",
+    "窓口",
+    "",
+  ].join("\n");
 }
 
 function updateCheckCount() {
@@ -460,7 +513,8 @@ $("btnApplySuggestion").addEventListener("click", async () => {
     renderList();
     $("btnApplySuggestion").disabled = true;
     $("btnApplySuggestion").textContent = "適用済み";
-    result.textContent = "";
+    result.textContent = "スプシに反映中";
+    result.textContent = await pushToSheet(updated.ticket_id);
   } catch (e) {
     result.textContent = "適用できませんでした: " + e.message;
   }
