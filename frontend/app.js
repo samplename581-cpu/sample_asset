@@ -226,6 +226,7 @@ function selectTicket(ticket) {
   $("statusResult").textContent = "";
   clearError();
   inquiryForm.classList.add("hidden");
+  $("reportPanel").classList.add("hidden");
   ticketList.querySelectorAll(".ticket-item").forEach(b => b.classList.toggle("active", b.dataset.id === ticket.ticket_id));
 
   renderHeader(ticket);
@@ -566,6 +567,7 @@ $("btnNewInquiry").addEventListener("click", () => {
   ticketList.querySelectorAll(".ticket-item").forEach(b => b.classList.remove("active"));
   noSelection.classList.add("hidden");
   ticketDetail.classList.add("hidden");
+  $("reportPanel").classList.add("hidden");
   formInquiry.reset();
   formInquiry.classList.remove("hidden");
   $("inquiryDone").classList.add("hidden");
@@ -605,6 +607,71 @@ formInquiry.addEventListener("submit", async e => {
   } finally {
     btn.disabled = false;
   }
+});
+
+// ── Report ─────────────────────────────────────────────────────────────────
+(function initReportControls() {
+  const now = new Date();
+  const yearSel = $("reportYear"), monthSel = $("reportMonth");
+  for (let y = now.getFullYear(); y >= now.getFullYear() - 3; y--) {
+    const o = el("option"); o.value = String(y); o.textContent = `${y}年`; yearSel.appendChild(o);
+  }
+  for (let m = 1; m <= 12; m++) {
+    const o = el("option"); o.value = String(m); o.textContent = `${m}月`; monthSel.appendChild(o);
+  }
+  monthSel.value = String(now.getMonth() + 1);
+})();
+
+function renderReportList(ulId, items) {
+  const ul = $(ulId);
+  ul.textContent = "";
+  if (!items.length) {
+    ul.appendChild(el("li", "r-empty", "データなし"));
+    return;
+  }
+  const max = items[0].count;
+  items.forEach(item => {
+    const li = el("li");
+    const pct = max > 0 ? Math.round((item.count / max) * 100) : 0;
+    const barWrap = el("div", "r-bar-wrap");
+    const bar = el("div", "r-bar");
+    bar.style.width = pct + "%";
+    barWrap.appendChild(bar);
+    li.append(el("span", "r-label", item.label), barWrap, el("span", "r-count", String(item.count)));
+    ul.appendChild(li);
+  });
+}
+
+$("btnLoadReport").addEventListener("click", async () => {
+  const year = Number($("reportYear").value);
+  const month = Number($("reportMonth").value);
+  const status = $("reportStatus"), content = $("reportContent");
+  status.textContent = "集計中…";
+  content.classList.add("hidden");
+  try {
+    const data = await apiFetch(`/reports/summary?year=${year}&month=${month}`);
+    $("reportTotal").textContent = `${year}年${month}月 合計 ${data.total} 件`;
+    renderReportList("reportCategory", data.by_category);
+    renderReportList("reportInquiryType", data.by_inquiry_type);
+    renderReportList("reportProduct", data.by_product);
+    renderReportList("reportTeam", data.by_assigned_team);
+    status.textContent = "";
+    content.classList.remove("hidden");
+  } catch (e) {
+    status.textContent = "集計に失敗しました: " + e.message;
+  }
+});
+
+$("btnReport").addEventListener("click", () => {
+  clearError();
+  currentTicket = null;
+  ticketList.querySelectorAll(".ticket-item").forEach(b => b.classList.remove("active"));
+  noSelection.classList.add("hidden");
+  ticketDetail.classList.add("hidden");
+  inquiryForm.classList.add("hidden");
+  $("reportContent").classList.add("hidden");
+  $("reportStatus").textContent = "";
+  $("reportPanel").classList.remove("hidden");
 });
 
 // ── Init ───────────────────────────────────────────────────────────────────
