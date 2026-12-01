@@ -445,6 +445,7 @@ git branch -d feature/search-filter
 | Windowsで`uv`が見つからない | `$env:Path = "$(Join-Path $HOME '.local\bin');$env:Path"`を実行してから`uv --version`で確認する |
 | 8000番Portを使用できない | 既に起動しているアプリを停止する |
 | `/health/ready`が503 | `.env`を確認し、サーバー停止後に`build_index.py`を再実行する |
+| 検索文書の変更が反映されない | [インデックスの再構築手順](#8-オプション検索文書再構築手順)を確認する |
 | Chromaを開けない | 複数のFastAPI processを停止し、インデックスを再構築する |
 | Windowsで`WinError 5` | FastAPIを`Ctrl+C`で停止し、OneDrive外の`C:\work\sample_asset`へ展開し直す。残った`data\index`、`data\index.new`、`data\index.old`は生成物なので削除してから再構築する |
 | `WatchFiles detected changes in '.venv'`が繰り返される | 初回確認では`--reload`を付けずに起動する。起動中のprocessは`Ctrl+C`で停止してから再実行する |
@@ -456,6 +457,33 @@ Mac／Windows別の補足は[環境構築手順](./Day2開発案内/環境構築
 ## 8. （オプション）検索文書再構築手順
 
 RAGの検索対象は`data/seed/documents.json`です。検索文書は、業務ツールのうちFAQ回答集と問い合わせ分類基準表から生成します。問い合わせ管理シートはTicket、問い合わせフォームはMasterの生成に使用します。検索文書を変更した場合は、Chromaインデックスを再構築します。
+
+### ⚠️ 変更が検索結果に反映されないとき（インデックスの再構築忘れ）
+
+検索で使うのは`documents.json`そのものではなく、そこから作ったインデックス（`data/index/`）です。**`documents.json`を書き換えても、インデックスは自動では更新されません。** 再構築を忘れてもエラーにはならず、古い内容のまま検索されることがあります。
+
+次の場合は再構築が必要です。
+
+- `documents.json`を直接編集した
+- `import_business_tools.py export`（`make seed`）を実行した
+- `import_inquiry_history.py export`で過去事例を取り込んだ
+- `git pull`、`git merge`、ブランチの切り替えで`documents.json`が変わった（`data/index/`はGit管理対象外のため、各自のPCで再構築します）
+- `.env`のEmbedding設定（プロバイダー、モデル、出力次元）を変えた
+
+Excelのファイルを編集しただけでは`documents.json`は変わりません。先に対応する`export`を実行してから再構築してください。
+
+手順は次の3つです。
+
+1. 起動中のサーバーを`Ctrl+C`で停止します。`--reload`を付けて起動していても、停止してください。
+2. 再構築し、`Index written to ...`が表示されてTracebackがないことを確認します。
+
+   ```bash
+   uv run python backend/scripts/build_index.py   # make index でも同じ
+   ```
+
+3. サーバーを起動し直し、変更した内容が検索できることを確認します。
+
+反映されたか分からないときは、`data/index/manifest.json`の`created_at`（作成日時）と`chunk_count`（登録件数。`is_active`が`false`の文書は含まない）を確認してください。
 
 ### 業務ツールのExcelを正本として編集する場合
 
@@ -474,6 +502,7 @@ uv run python backend/scripts/build_index.py                      # Chromaイン
 | `問い合わせ管理シート.xlsx` | `inquiry_management.xlsx` | Ticket初期データ（「集計」Sheetは対象外） |
 | `問い合わせフォーム.html` | `inquiry_form.html` | お問い合わせ種類のMaster |
 
+- `import_business_tools.py export`は`documents.json`を丸ごと置き換えるため、取り込み済みの過去事例（`past_case`）は含まれなくなります。過去事例を使う場合は、続けて`uv run python backend/scripts/import_inquiry_history.py export`を実行してから、インデックスを再構築してください。
 - 検証エラーは`file`／`sheet`／`row`／`column`／`error_code`だけを出力し、セルの内容は出力しません。
 - 未知のカテゴリ・担当などはエラーになります。`import_business_tools.py`内の対応表を更新してください。
 - `export`は`data/seed/`を再生成します。実行前に差分をCommitするかバックアップし、実行後は`git diff -- data/seed`で確認してください。
