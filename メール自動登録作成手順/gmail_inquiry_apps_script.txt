@@ -9,13 +9,16 @@ const CONFIG = {
   // ★GoogleドライブのフォルダIDを入力
   FOLDER_ID: "",
 
-  GMAIL_QUERY: 'subject:"お問い合わせ" newer_than:30d -in:trash -in:spam',
+  GMAIL_QUERY: 'subject:"お問い合わせ" newer_than:30d -in:trash -in:spam -in:drafts',
   SUBJECT_PREFIX: "【お問い合わせ】",
 
   // テスト時は空欄でOK
   SENDER_EMAIL: "",
 
-  INTERVAL: 1,
+  INTERVAL: 5,
+  MAX_MAIL_ERRORS: 5, // 本文未登録のメールは5回失敗で停止
+  MAX_MAILS_PER_RUN: 100, // 1回の検索件数上限
+  RUN_BUDGET_MS: 240000, // 約4分で新規処理開始を打ち切る
   AUTO_SORT: false, // 担当者の入力中に行を移動させない
   WAIT_WARNING_HOURS: 12,
   WAIT_CRITICAL_HOURS: 24,
@@ -134,6 +137,15 @@ function importGmailToSheet() {
 
     validateHeaders(sheet);
 
+    const startedAt = Date.now();
+    const mailLabels = ensureMailLabels();
+    // メール単位の検索。転記済み・停止・対象外はGmail側で除外する。
+    const candidates = listPendingMails();
+    if (!candidates.length) {
+      console.log("新規登録件数：0（処理対象メールなし）");
+      return;
+    }
+
     const lastRow = sheet.getLastRow();
 
     const registeredIds = new Set();
@@ -158,188 +170,171 @@ function importGmailToSheet() {
       });
     }
 
-    let offset = 0;
     let added = 0;
-    const batchSize = 100;
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
 
-    const cutoff = Date.now() -
-      30 * 24 * 60 * 60 * 1000;
+    // 先に取得したID一覧だけを処理。ラベル付与で検索結果が変化しても
+    // オフセットによる読み飛ばしが起きない。残りは次回実行で検索する。
+    for (const candidate of candidates) {
+      if (Date.now() - startedAt >= CONFIG.RUN_BUDGET_MS) break;
+      const messageId = candidate.id;
+      let receptionNumber = "";
+      let subject = "";
+      let step = "メール取得";
+      let bodyRegistered = false;
+      try {
+        if (registeredIds.has(messageId)) {
+          markMailSafely(ss, mailLabels, messageId, "done", "", "");
+          continue;
+        }
+        const message = GmailApp.getMessageById(messageId);
+        if (!message) throw new Error("メールが取得できません");
+        subject = message.getSubject();
+        if (message.getDate().getTime() < cutoff || !isTargetMessage(message)) {
+          markMailSafely(ss, mailLabels, messageId, "ignored", "", subject);
+          continue;
+        }
+        step = "メール本文解析";
 
-    while (true) {
+        const data = parseMailBody(
+          message.getPlainBody()
+        );
 
-      const threads = GmailApp.search(
-        CONFIG.GMAIL_QUERY,
-        offset,
-        batchSize
-      );
+        receptionNumber = data["受付番号"];
 
-      if (threads.length === 0) break;
+        if (!receptionNumber) {
+          throw new Error("受付番号が取得できません");
+        }
 
-      for (const thread of threads) {
+        // 同じ受付番号の再送も、従来どおり登録せず処理済みにする。
+        if (registeredNumbers.has(receptionNumber)) {
+          markMailSafely(ss, mailLabels, messageId, "done", receptionNumber, subject);
+          continue;
+        }
 
-        for (const message of thread.getMessages()) {
+        step = "受付日時変換";
 
-          const messageId = message.getId();
+        const receptionDate = data["受付日時"]
+          ? parseReceptionDate(data["受付日時"])
+          : "";
 
-          if (registeredIds.has(messageId)) continue;
+        step = "スプレッドシート登録";
 
-          if (message.getDate().getTime() < cutoff) {
-            continue;
-          }
+        const row = [
+          safeText(receptionNumber),             // A
+          receptionDate,                         // B
+          safeText(data["お客様名"]),             // C
+          safeText(data["メールアドレス"]),       // D
+          safeText(data["注文番号"]),             // E
+          safeText(data["商品名"]),               // F
+          safeText(data["問い合わせ内容（要約）"]), // G
 
-          if (!isTargetMessage(message)) continue;
+          "",          // H カテゴリ（担当者が手入力）
+          "",          // I 緊急度
+          "",          // J 対応区分
+          "",          // K 担当
+          "未対応",    // L ステータス
+          "",          // M FAQ番号
+          "",          // N 備考
+          "添付確認中（残る場合は元メールを確認）", // O 添付画像
+          safeText(messageId), // P メールID
+          "",          // Q 対応待ち時間（数式）
+          "",          // R 元メール
+          ""           // S 優先順位（自動）
+        ];
 
-          let receptionNumber = "";
-          let step = "メール本文解析";
+        const rowNumber = sheet.getLastRow() + 1;
 
+        // 行数が不足した場合は追加
+        if (rowNumber > sheet.getMaxRows()) {
+          sheet.insertRowsAfter(
+            sheet.getMaxRows(), 100
+          );
+          applyColors(sheet);
+        }
+
+        const range = sheet.getRange(
+          rowNumber, 1, 1, HEADERS.length
+        );
+
+        try {
+
+          range.setNumberFormat("@");
+
+          sheet.getRange(rowNumber, 2)
+            .setNumberFormat("MM/dd HH:mm");
+
+          range.setValues([row]);
+
+          // プルダウン設定
+          applyDropdowns(sheet, rowNumber, 1);
+
+          sheet.getRange(rowNumber, 7)
+            .setWrap(true);
+
+          sheet.getRange(rowNumber, 14, 1, 2)
+            .setWrap(true);
+
+          // 本文登録を先に確定する。添付保存の失敗では取り消さない。
+          setWaitingTime(sheet, rowNumber);
+          SpreadsheetApp.flush();
+
+          registeredIds.add(messageId);
+          registeredNumbers.add(receptionNumber);
+
+          added++;
+          bodyRegistered = true;
+
+        } catch (writeError) {
+
+          // 途中まで登録された内容を取り消す
+          range.clearContent();
+          SpreadsheetApp.flush();
+
+          throw writeError;
+        }
+
+        // 元メールへのリンクは本文登録とは独立して処理する。
+        try {
+          setOriginalMailLink(sheet.getRange(rowNumber, COL.MAIL_LINK), message.getThread());
+          SpreadsheetApp.flush();
+        } catch (linkError) {
+          logError(ss, receptionNumber, message.getSubject(), messageId,
+            "元メールリンク", linkError);
+        }
+
+        // 画像は本文登録後に保存する。失敗・非対応形式はO列とログで通知。
+        try {
+          const result = saveImages(message, receptionNumber);
+          setImageLinks(sheet.getRange(rowNumber, COL.IMAGE), result.images, result.warnings);
+          SpreadsheetApp.flush();
+          result.warnings.forEach(detail => {
+            logError(ss, receptionNumber, message.getSubject(), messageId,
+              "添付画像保存", new Error(detail));
+          });
+        } catch (imageError) {
+          logError(ss, receptionNumber, message.getSubject(), messageId,
+            "添付画像保存", imageError);
           try {
-
-            const data = parseMailBody(
-              message.getPlainBody()
-            );
-
-            receptionNumber = data["受付番号"];
-
-            if (!receptionNumber) {
-              throw new Error("受付番号が取得できません");
-            }
-
-            // 同じ受付番号が存在する場合もスキップ
-            if (
-              registeredNumbers.has(receptionNumber)
-            ) {
-              continue;
-            }
-
-            step = "受付日時変換";
-
-            const receptionDate = data["受付日時"]
-              ? parseReceptionDate(data["受付日時"])
-              : "";
-
-            step = "スプレッドシート登録";
-
-            const row = [
-              safeText(receptionNumber),             // A
-              receptionDate,                         // B
-              safeText(data["お客様名"]),             // C
-              safeText(data["メールアドレス"]),       // D
-              safeText(data["注文番号"]),             // E
-              safeText(data["商品名"]),               // F
-              safeText(data["問い合わせ内容（要約）"]), // G
-
-              "",          // H カテゴリ（担当者が手入力）
-              "",          // I 緊急度
-              "",          // J 対応区分
-              "",          // K 担当
-              "未対応",    // L ステータス
-              "",          // M FAQ番号
-              "",          // N 備考
-              "添付確認中（残る場合は元メールを確認）", // O 添付画像
-              safeText(messageId), // P メールID
-              "",          // Q 対応待ち時間（数式）
-              "",          // R 元メール
-              ""           // S 優先順位（自動）
-            ];
-
-            const rowNumber = sheet.getLastRow() + 1;
-
-            // 行数が不足した場合は追加
-            if (rowNumber > sheet.getMaxRows()) {
-              sheet.insertRowsAfter(
-                sheet.getMaxRows(), 100
-              );
-              applyColors(sheet);
-            }
-
-            const range = sheet.getRange(
-              rowNumber, 1, 1, HEADERS.length
-            );
-
-            try {
-
-              range.setNumberFormat("@");
-
-              sheet.getRange(rowNumber, 2)
-                .setNumberFormat("MM/dd HH:mm");
-
-              range.setValues([row]);
-
-              // プルダウン設定
-              applyDropdowns(sheet, rowNumber, 1);
-
-              sheet.getRange(rowNumber, 7)
-                .setWrap(true);
-
-              sheet.getRange(rowNumber, 14, 1, 2)
-                .setWrap(true);
-
-              // 本文登録を先に確定する。添付保存の失敗では取り消さない。
-              setWaitingTime(sheet, rowNumber);
-              SpreadsheetApp.flush();
-
-              registeredIds.add(messageId);
-              registeredNumbers.add(receptionNumber);
-
-              added++;
-
-            } catch (writeError) {
-
-              // 途中まで登録された内容を取り消す
-              range.clearContent();
-              SpreadsheetApp.flush();
-
-              throw writeError;
-            }
-
-            // 元メールへのリンクは本文登録とは独立して処理する。
-            try {
-              setOriginalMailLink(sheet.getRange(rowNumber, COL.MAIL_LINK), thread);
-              SpreadsheetApp.flush();
-            } catch (linkError) {
-              logError(ss, receptionNumber, message.getSubject(), messageId,
-                "元メールリンク", linkError);
-            }
-
-            // 画像は本文登録後に保存する。失敗・非対応形式はO列とログで通知。
-            try {
-              const result = saveImages(message, receptionNumber);
-              setImageLinks(sheet.getRange(rowNumber, COL.IMAGE), result.images, result.warnings);
-              SpreadsheetApp.flush();
-              result.warnings.forEach(detail => {
-                logError(ss, receptionNumber, message.getSubject(), messageId,
-                  "添付画像保存", new Error(detail));
-              });
-            } catch (imageError) {
-              logError(ss, receptionNumber, message.getSubject(), messageId,
-                "添付画像保存", imageError);
-              try {
-                sheet.getRange(rowNumber, COL.IMAGE)
-                  .setValue("⚠ 添付画像の処理失敗：元メールを確認")
-                  .setWrap(true);
-                SpreadsheetApp.flush();
-              } catch (warningError) {
-                console.error("画像警告表示失敗：" + warningError.message);
-              }
-            }
-
-          } catch (error) {
-
-            logError(
-              ss,
-              receptionNumber,
-              message.getSubject(),
-              messageId,
-              step,
-              error
-            );
+            sheet.getRange(rowNumber, COL.IMAGE)
+              .setValue("⚠ 添付画像の処理失敗：元メールを確認")
+              .setWrap(true);
+            SpreadsheetApp.flush();
+          } catch (warningError) {
+            console.error("画像警告表示失敗：" + warningError.message);
           }
         }
+
+        // 本文が確定したメールは、画像の成否にかかわらず転記済みにする。
+        markMailSafely(ss, mailLabels, messageId, "done", receptionNumber, subject);
+      } catch (error) {
+        logError(ss, receptionNumber, subject, messageId, step, error);
+        if (bodyRegistered) {
+          markMailSafely(ss, mailLabels, messageId, "done", receptionNumber, subject);
+        } else {
+          recordMailFailure(ss, mailLabels, messageId, receptionNumber, subject);
+        }
       }
-
-      offset += threads.length;
-
-      if (threads.length < batchSize) break;
     }
 
     // 新規登録があった場合のみ自動ソート
@@ -368,6 +363,125 @@ function importGmailToSheet() {
 
     lock.releaseLock();
   }
+}
+
+
+/* ========================================
+   Gmail API：メール単位の処理済み管理・再試行制御
+   Apps Scriptの「サービス」で Gmail API（識別子 Gmail）を追加すること。
+======================================== */
+
+const MAIL_LABEL_NAMES = {
+  done: "Inquiry_Transferred", // 転記済み（重複としてスキップしたメールを含む）
+  stopped: "Inquiry_Error5", // 本文登録エラー5回で自動停止
+  ignored: "Inquiry_Ignored", // 件名・送信元等が対象外
+  retries: ["Inquiry_Retry1", "Inquiry_Retry2", "Inquiry_Retry3", "Inquiry_Retry4"]
+};
+
+function ensureMailLabels() {
+  if (typeof Gmail === "undefined") {
+    throw new Error("Apps Scriptのサービスから Gmail API（識別子 Gmail）を追加してください");
+  }
+  const existing = new Map((Gmail.Users.Labels.list("me").labels || [])
+    .map(label => [label.name, label.id]));
+  function getOrCreate(name) {
+    if (existing.has(name)) return existing.get(name);
+    const label = Gmail.Users.Labels.create({
+      name: name, labelListVisibility: "labelShow", messageListVisibility: "show"
+    }, "me");
+    existing.set(name, label.id);
+    return label.id;
+  }
+  return {
+    done: getOrCreate(MAIL_LABEL_NAMES.done),
+    stopped: getOrCreate(MAIL_LABEL_NAMES.stopped),
+    ignored: getOrCreate(MAIL_LABEL_NAMES.ignored),
+    retries: MAIL_LABEL_NAMES.retries.map(getOrCreate)
+  };
+}
+
+function listPendingMails() {
+  const q = CONFIG.GMAIL_QUERY +
+    " -label:" + MAIL_LABEL_NAMES.done +
+    " -label:" + MAIL_LABEL_NAMES.stopped +
+    " -label:" + MAIL_LABEL_NAMES.ignored;
+  const result = Gmail.Users.Messages.list("me", {
+    q: q, maxResults: CONFIG.MAX_MAILS_PER_RUN, includeSpamTrash: false
+  });
+  return result.messages || [];
+}
+
+function setMailStatus(labels, messageId, status) {
+  const all = [labels.done, labels.stopped, labels.ignored, ...labels.retries];
+  Gmail.Users.Messages.modify({
+    addLabelIds: [status],
+    removeLabelIds: all.filter(id => id !== status)
+  }, "me", messageId);
+}
+
+function markMailSafely(ss, labels, messageId, state, number, subject) {
+  try {
+    setMailStatus(labels, messageId, labels[state]);
+  } catch (error) {
+    // ラベル付与の失敗では本文を削除しない。次回、登録済みIDで再判定する。
+    logError(ss, number, subject, messageId, "Gmailラベル更新", error);
+  }
+}
+
+function recordMailFailure(ss, labels, messageId, number, subject) {
+  try {
+    // カウントはログ件数ではなく、メールごとの再試行ラベルで保持する。
+    const message = Gmail.Users.Messages.get("me", messageId, {format: "minimal"});
+    const current = new Set(message.labelIds || []);
+    if (current.has(labels.done) || current.has(labels.stopped) || current.has(labels.ignored)) return;
+    let previous = 0;
+    labels.retries.forEach((id, index) => {
+      if (current.has(id)) previous = index + 1;
+    });
+    const count = previous + 1;
+    const stopped = count >= CONFIG.MAX_MAIL_ERRORS;
+    setMailStatus(labels, messageId, stopped ? labels.stopped : labels.retries[count - 1]);
+    console.log("メールID：" + messageId + "／本文登録失敗：" + count + "回");
+    if (stopped) {
+      logError(ss, number, subject, messageId, "自動再試行停止",
+        new Error(CONFIG.MAX_MAIL_ERRORS + "回の本文登録失敗により検索対象外。元メールを確認し、必要に応じて再試行設定を解除してください。"));
+    }
+  } catch (error) {
+    // Gmail障害などで回数を保存できなかった場合は次回も検索対象となる。
+    logError(ss, number, subject, messageId, "再試行回数の記録", error);
+  }
+}
+
+// 管理者用：エラーログで対象行を1つ選択して実行する。
+// メールの再試行状態だけを解除する。転記済みメールは解除しない。
+function resetMailRetry() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  let result = "";
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getActiveSheet();
+    const selection = sheet.getActiveRange();
+    if (sheet.getName() !== CONFIG.ERROR_SHEET_NAME || !selection ||
+        selection.getRow() < 2 || selection.getNumRows() !== 1) {
+      throw new Error("エラーログシートで再試行したいメールの行を1つ選択してください");
+    }
+    const id = sheet.getRange(selection.getRow(), 4).getDisplayValue().trim();
+    if (!id) throw new Error("メールIDがありません");
+    const labels = ensureMailLabels();
+    const message = Gmail.Users.Messages.get("me", id, {format: "minimal"});
+    const current = new Set(message.labelIds || []);
+    if (current.has(labels.done)) throw new Error("このメールは転記済みです。添付画像等は元メールから確認してください");
+    const remove = [labels.stopped, ...labels.retries].filter(id => current.has(id));
+    if (!remove.length) throw new Error("再試行状態のラベルがありません");
+    Gmail.Users.Messages.modify({removeLabelIds: remove}, "me", id);
+    result = "再試行回数をリセットしました。対象期間・件名等の条件を満たす場合、次回のメール取得で再試行します。";
+  } catch (error) {
+    result = error.message || String(error);
+  } finally {
+    lock.releaseLock();
+  }
+  SpreadsheetApp.getUi().alert(result);
 }
 
 
@@ -1103,6 +1217,10 @@ function setupTrigger() {
     if (!(CONFIG.WAIT_WARNING_HOURS >= 0 && CONFIG.WAIT_CRITICAL_HOURS > CONFIG.WAIT_WARNING_HOURS)) {
       throw new Error("待ち時間の警告基準が不正です");
     }
+    if (CONFIG.MAX_MAIL_ERRORS !== MAIL_LABEL_NAMES.retries.length + 1) {
+      throw new Error("MAX_MAIL_ERRORSは5に設定してください");
+    }
+    ensureMailLabels();
     ss.setSpreadsheetTimeZone(CONFIG.TIMEZONE);
     ss.setRecalculationInterval(SpreadsheetApp.RecalculationInterval.MINUTE);
 
@@ -1138,7 +1256,7 @@ function setupTrigger() {
         ScriptApp.deleteTrigger(trigger)
       );
 
-    // 1分ごとの自動実行（CONFIG.INTERVALに従う）
+    // 5分ごとの自動実行（CONFIG.INTERVALに従う）
     ScriptApp.newTrigger("importGmailToSheet")
       .timeBased()
       .everyMinutes(CONFIG.INTERVAL)
@@ -1183,6 +1301,8 @@ function onOpen() {
       "sortOldest"
     )
     .addItem("優先順位：高い順（緊急度・経過時間）", "sortByPriority")
+    .addSeparator()
+    .addItem("エラーメールの再試行回数をリセット（管理者用）", "resetMailRetry")
     .addSeparator()
     .addItem(
       "初期設定・自動実行設定",
