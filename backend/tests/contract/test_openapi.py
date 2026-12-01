@@ -26,12 +26,28 @@ def test_openapi_yaml_is_valid() -> None:
 # ── API contract tests ───────────────────────────────────────────────────────
 
 
-@pytest.fixture(scope="module")
-def client() -> TestClient:
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """本物の data/runtime を汚さないよう、runtime と Excel 出力先を一時ディレクトリにする。"""
+    import shutil
+
+    from helpdesk.config import get_settings
+
+    project = OPENAPI_YAML_PATH.parent.parent
+    seed_dir = tmp_path / "seed"
+    shutil.copytree(project / "data" / "seed", seed_dir)
+    monkeypatch.setenv("SEED_DATA_DIR", str(seed_dir))
+    monkeypatch.setenv("RUNTIME_DATA_DIR", str(tmp_path / "runtime"))
+    monkeypatch.setenv("SHEET_OUTPUT_PATH", str(tmp_path / "runtime" / "inquiry_management.xlsx"))
+    monkeypatch.setenv(
+        "SHEET_TEMPLATE_PATH", str(project / "assets" / "source" / "business_tools" / "inquiry_management.xlsx")
+    )
+    get_settings.cache_clear()
     from helpdesk.main import app
 
     with TestClient(app) as c:
         yield c
+    get_settings.cache_clear()
 
 
 def test_list_tickets_response_shape(client: TestClient) -> None:

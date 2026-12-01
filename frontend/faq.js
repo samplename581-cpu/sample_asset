@@ -10,7 +10,7 @@
  * XSS対策: DOM 書き込みは textContent / textarea.value のみ使用。
  */
 
-const API_BASE = (window.API_BASE_URL || "http://127.0.0.1:8000") + "/api/v1";
+const API_BASE = (window.API_BASE_URL || "") + "/api/v1";
 
 // ── DOM refs ───────────────────────────────────────────────────────────────
 const faqKeyword      = document.getElementById("faqKeyword");

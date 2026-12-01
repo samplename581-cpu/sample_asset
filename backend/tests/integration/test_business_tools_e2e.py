@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -129,7 +130,7 @@ def test_create_ticket_via_form_fields(client: TestClient) -> None:
     res = client.post("/api/v1/tickets", json=payload)
     assert res.status_code == 201
     created = res.json()
-    assert created["ticket_id"].startswith("TKT-")
+    assert re.fullmatch(r"Q[0-9]{4}-[0-9]{2}", created["ticket_id"])
     assert created["status"] == "未対応"
     assert created["has_attachment"] is True
     second = client.post("/api/v1/tickets", json=payload).json()

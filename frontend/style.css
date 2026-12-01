@@ -159,6 +159,98 @@ textarea { width: 100%; border: 1px solid #d1d5db; border-radius: 6px;
             border-radius: 6px; padding: 4px 10px; }
 
 /* ================================================================
+   12/1 FB 反映：件数タイル・絞り込み・判定・注文情報・返信欄
+   ================================================================ */
+.app-sub { font-size: 12px; font-weight: 400; color: #6b7280; margin-left: 4px; }
+.topbar-actions { display: flex; align-items: center; gap: 6px; }
+.btn-link { text-decoration: none; display: inline-block; }
+.btn-small { padding: 4px 10px; font-size: 12px; }
+.btn-link-plain { background: none; border: none; color: #2563eb; font-size: 12px; text-decoration: underline; }
+button:disabled { opacity: .55; cursor: default; }
+
+.count-tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px 8px 6px;
+               border-bottom: 1px solid #e5e7eb; }
+.count-tile { display: flex; flex-direction: column; align-items: center; padding: 4px 0;
+              border: 1px solid #e5e7eb; border-radius: 6px; background: #f9fafb; color: inherit; }
+.count-tile:disabled { opacity: 1; cursor: default; }
+.count-tile:not(:disabled):hover { background: #eff6ff; border-color: #93c5fd; }
+.tile-value { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.tile-label { font-size: 10px; color: #6b7280; }
+.tile-danger .tile-value { color: #b91c1c; }
+.tile-warn .tile-value { color: #b45309; }
+
+.layout { grid-template-columns: 340px 1fr; }
+.filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 10px;
+               border-bottom: 1px solid #e5e7eb; }
+.filter-grid select { border: 1px solid #d1d5db; border-radius: 6px; padding: 4px 6px; font-size: 12px; background: #fff; }
+.prio-chip { font-size: 10px; padding: 0 6px; border-radius: 999px; border: 1px solid #d1d5db; color: #374151; }
+.prio-高 { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+.prio-中 { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
+.prio-低 { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+.prio-none { color: #6b7280; border-style: dashed; }
+.ticket-list .t-remain-overdue { color: #b91c1c; }
+.ticket-list .t-remain-warning { color: #b45309; }
+.ticket-list .t-remain-responded { color: #6b7280; font-weight: 400; }
+
+.detail-remain { font-size: 12px; color: #374151; }
+.meta-grid { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 2px 12px;
+             font-size: 12px; margin: 6px 0 8px; }
+.meta-grid dt { color: #6b7280; }
+.meta-grid dd { color: #1f2328; }
+
+.card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 16px; }
+.h-note { font-size: 11px; font-weight: 400; color: #6b7280; margin-left: 6px; }
+.notice-box { background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; padding: 10px 14px;
+              font-size: 13px; color: #9a3412; margin-bottom: 14px; }
+.notice-box ul { margin: 4px 0 0 18px; }
+
+.judge-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; margin-bottom: 10px; }
+.judge-field { display: flex; flex-direction: column; gap: 3px; }
+.judge-field label, .field-inline label { font-size: 12px; font-weight: 600; color: #374151; }
+.judge-field select { border: 1px solid #d1d5db; border-radius: 6px; padding: 5px 8px; font-size: 13px; background: #fff; }
+.judge-field select.changed { border-color: #3b82f6; background: #eff6ff; }
+.suggest-chip { align-self: flex-start; font-size: 11px; padding: 1px 8px; border-radius: 999px;
+                border: 1px dashed #8b5cf6; background: #f5f3ff; color: #5b21b6; }
+.suggest-chip.same { border-style: solid; border-color: #c4b5fd; color: #6b7280; background: transparent; }
+.suggest-chip .conf { color: #7c3aed; font-weight: 600; }
+.field-inline { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.field-inline input { flex: 1; border: 1px solid #d1d5db; border-radius: 6px; padding: 5px 8px; font-size: 13px; }
+.saved-note { font-size: 12px; color: #065f46; align-self: center; }
+.rule-notes { list-style: none; font-size: 12px; color: #5b21b6; margin-bottom: 8px; }
+.rule-notes li::before { content: "▶ "; }
+.similar-box summary { cursor: pointer; font-size: 12px; color: #374151; }
+.similar-table, .order-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.similar-table th, .similar-table td, .order-table th, .order-table td {
+  border-bottom: 1px solid #f0f0f0; padding: 4px 6px; text-align: left; vertical-align: top; }
+.similar-table th { color: #6b7280; font-weight: 600; }
+.order-table th { width: 110px; color: #6b7280; font-weight: 600; }
+.ship-出荷前 { color: #1d4ed8; font-weight: 600; }
+.ship-配送中 { color: #b45309; font-weight: 600; }
+.ship-配達完了 { color: #065f46; font-weight: 600; }
+
+.faq-cards { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.faq-card { border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 12px; background: #f9fafb; }
+.faq-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 13px; }
+.faq-share { margin-left: auto; font-size: 11px; color: #6b7280; }
+.faq-answer { font-size: 12px; color: #374151; margin-bottom: 6px; }
+.faq-policy { font-size: 11px; color: #9a3412; margin-bottom: 6px; }
+
+.composer { border-top: 1px dashed #e5e7eb; padding-top: 10px; }
+.composer-head { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 6px; }
+.composer-source { flex: 1; color: #6b7280; }
+.composer-head select { border: 1px solid #d1d5db; border-radius: 6px; padding: 3px 6px; font-size: 12px; background: #fff; }
+.composer .action-row { margin-top: 8px; margin-bottom: 0; align-items: center; }
+.memo-subject { width: 100%; border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 10px;
+                font-size: 13px; margin-bottom: 6px; }
+.response-log { list-style: none; font-size: 12px; color: #374151; }
+.response-log li { padding: 2px 0; }
+
+@media (max-width: 1100px) {
+  .judge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .meta-grid { grid-template-columns: max-content 1fr; }
+}
+
+/* ================================================================
    ダークモード — OS の設定 (prefers-color-scheme: dark) に自動追従
    ================================================================ */
 @media (prefers-color-scheme: dark) {
@@ -326,5 +418,24 @@ textarea { width: 100%; border: 1px solid #d1d5db; border-radius: 6px;
     border-color: #7c3aed;
     color: #c4b5fd;
   }
+
+  /* ---- 12/1 追加分 ---- */
+  .count-tile, .card, .faq-card { background: #1c1f26; border-color: #2d3139; }
+  .count-tile:not(:disabled):hover { background: #1a2540; }
+  .tile-label, .h-note, .app-sub, .meta-grid dt, .composer-source, .faq-share { color: #9ca3af; }
+  .meta-grid dd, .response-log, .faq-answer, .detail-remain { color: #d1d5db; }
+  .filter-grid, .count-tiles { border-bottom-color: #2d3139; }
+  .filter-grid select, .judge-field select, .composer-head select, .field-inline input, .memo-subject {
+    background: #252830; border-color: #3a3f4a; color: #d1d5db; }
+  .judge-field select.changed { background: #1a2540; border-color: #3b82f6; }
+  .judge-field label, .field-inline label { color: #d1d5db; }
+  .notice-box { background: #2a1a0a; border-color: #9a3412; color: #fdba74; }
+  .suggest-chip { background: #1e1a40; border-color: #7c3aed; color: #c4b5fd; }
+  .rule-notes { color: #c4b5fd; }
+  .similar-table th, .similar-table td, .order-table th, .order-table td { border-bottom-color: #2d3139; }
+  .composer { border-top-color: #2d3139; }
+  .prio-高 { background: #3b1111; color: #fca5a5; border-color: #7f1d1d; }
+  .prio-中 { background: #3b2a0a; color: #fcd34d; border-color: #92400e; }
+  .prio-低 { background: #052e16; color: #6ee7b7; border-color: #065f46; }
 
 } /* end @media (prefers-color-scheme: dark) */

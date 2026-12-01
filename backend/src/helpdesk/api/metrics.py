@@ -39,13 +39,17 @@ def _compute_metrics(tickets: list[Ticket], now: datetime, settings: Settings) -
             rtype = ticket.first_response_type
             if rtype is not None and rtype in by_type:
                 by_type[rtype].append(frt_min)
-        else:
-            # 未返信で期限超過
+        elif ticket.status != "完了":
+            # 未返信で期限超過（完了済みは数えない）
             due_at = compute_due_at(ticket.created_at, ticket.priority, settings)
             if now > due_at:
                 overdue_open += 1
 
     responded = len(frt_minutes_list)
+
+    # 人の修正率: アプリから送った返信のうち、下書きを書き換えてから送った割合
+    judged = [r.edited for t in tickets for r in t.responses if r.edited is not None]
+    edited_rate = sum(1 for e in judged if e) / len(judged) if judged else None
 
     if responded == 0:
         frt_avg = None
@@ -75,6 +79,8 @@ def _compute_metrics(tickets: list[Ticket], now: datetime, settings: Settings) -
         sl_rate=sl_rate,
         overdue_open=overdue_open,
         by_response_type=by_response_type,
+        replies_from_app=sum(1 for t in tickets for r in t.responses if r.channel == "アプリから送信"),
+        draft_edited_rate=edited_rate,
     )
 
 
@@ -83,7 +89,5 @@ def get_response_time_metrics(
     request: Request,
     settings: Settings = Depends(get_settings),
 ) -> ResponseTimeMetrics:
-    repo = request.app.state.ticket_repository
-    page = repo.list_tickets(limit=1000)
-    now = datetime.now(UTC)
-    return _compute_metrics(page.items, now, settings)
+    tickets = request.app.state.ticket_repository.all_tickets()
+    return _compute_metrics(tickets, datetime.now(UTC), settings)

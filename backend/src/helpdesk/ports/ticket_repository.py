@@ -1,7 +1,13 @@
 from datetime import datetime
 from typing import Literal, Protocol
 
-from helpdesk.domain.models import Ticket, TicketCreate, TicketPage, TicketUpdate
+from helpdesk.domain.models import (
+    ResponseRecord,
+    Ticket,
+    TicketCreate,
+    TicketPage,
+    TicketUpdate,
+)
 
 
 class TicketRepository(Protocol):
@@ -23,3 +29,5 @@ class TicketRepository(Protocol):
         response_type: Literal["一次返信", "回答"],
         responded_at: datetime,
     ) -> Ticket: ...
+    def record_response(self, ticket_id: str, record: ResponseRecord) -> tuple[Ticket, bool]: ...
+    def all_tickets(self) -> list[Ticket]: ...

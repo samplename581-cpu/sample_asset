@@ -111,6 +111,68 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "422": {$ref: "#/components/responses/ValidationError"}
+  /tickets/{ticket_id}/assist:
+    get:
+      operationId: getTicketAssist
+      tags: [tickets]
+      summary: 判定の案（過去の類似事例・分類基準表）、注文情報、FAQ候補、不足情報を返す。LLMは使わない。すべて案で、確定は担当者がPATCHで行う。
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: TicketAssistResponse}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /tickets/{ticket_id}/handoff-draft:
+    get:
+      operationId: getHandoffDraft
+      tags: [tickets]
+      summary: お客様への一次返信（担当部署から○日までにご連絡します）の下書き。送信しない。
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: HandoffDraftResponse}
+  /tickets/{ticket_id}/handoff-memo:
+    get:
+      operationId: getHandoffMemo
+      tags: [tickets]
+      summary: 専門部署への引き継ぎメモ（社内向け）の下書き。送信しない。
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: HandoffMemoResponse}
+  /tickets/{ticket_id}/first-response:
+    post:
+      operationId: recordFirstResponse
+      tags: [tickets]
+      summary: アプリの外で返信したときに初回返信の時刻を記録する（1回だけ。2回目は409）。
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "201": {description: TicketResponse}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /tickets/{ticket_id}/reply:
+    post:
+      operationId: replyTicket
+      tags: [tickets]
+      summary: 担当者が確認した返信文を送り（SMTP未設定なら記録のみ）、初回返信を自動で記録する。
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ReplyResponse}
+  /sheet/download:
+    get:
+      operationId: downloadSheet
+      tags: [sheet]
+      summary: 全件を書いた問い合わせ管理シート（xlsx）をダウンロードする。
+      responses:
+        "200": {description: xlsx}
+  /sheet/rebuild:
+    post:
+      operationId: rebuildSheet
+      tags: [sheet]
+      summary: 出力ファイルを全件から作り直す（Excelを開いていて反映できなかったときの復旧）。
+      responses:
+        "200": {description: RebuildResponse}
+        "409": {$ref: "#/components/responses/Conflict"}
   /masters/{master_name}:
     get:
       operationId: getMaster
@@ -237,6 +299,19 @@ components:
         first_response_type:
           type: [string, "null"]
           enum: ["一次返信", "回答", null]
+        responses:
+          type: array
+          description: お客様への返信の記録（本文は保存しない）。初回返信の自動記録と「人の修正率」の計測に使う。
+          items: {$ref: "#/components/schemas/ResponseRecord"}
+    ResponseRecord:
+      type: object
+      required: [sent_at, response_type, channel]
+      properties:
+        sent_at: {type: string, format: date-time}
+        response_type: {type: string, enum: ["一次返信", "回答"]}
+        channel: {type: string, enum: ["アプリから送信", "アプリ外で送信"]}
+        draft_source: {type: [string, "null"], enum: ["AI回答案", "FAQひな形", "一次返信ひな形", "手入力", null]}
+        edited: {type: [boolean, "null"]}
     TicketCreate:
       type: object
       description: 問い合わせフォーム項目。受付番号・作成日時・ステータス・versionはBackendが生成する。
@@ -266,6 +341,7 @@ components:
         status: {type: string, maxLength: 40}
         assigned_team: {type: [string, "null"], maxLength: 80}
         faq_id: {type: [string, "null"], pattern: "^FAQ-[0-9]{2,4}$"}
+        notes: {type: [string, "null"], maxLength: 4000}
         resolution: {type: [string, "null"], maxLength: 10000}
         version: {type: integer, minimum: 1}
     TicketPage:

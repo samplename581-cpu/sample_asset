@@ -98,7 +98,10 @@ def add_business_time(start: datetime, business_days: int, settings: object) -> 
     ).total_seconds()
     remaining = day_seconds * business_days  # 進める秒数
 
-    current = start.astimezone(tz)
+    # 営業時間外（夜間・早朝・休業日）に始まる場合は、次の営業開始から数える。
+    # 例: 06:40 受付を 06:40 から数えると、営業時間外の 2 時間 20 分まで
+    # 「営業時間」として数えてしまい、SL 判定や連絡予定日がずれる。
+    current = next_business_start(start, settings)
 
     while remaining > 0:
         # 今日の残り営業時間（秒）

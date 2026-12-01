@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 .venv/
 data/runtime/
+**/data/runtime/
 data/index/
 chroma-data/
 *.log

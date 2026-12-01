@@ -1,0 +1,251 @@
+{
+  "meta": {
+    "description": "研修用の注文管理システム（サンプル画面）の注文データ。架空の会社・架空のお客様。",
+    "source_file": {
+      "name": "注文管理システム.html",
+      "sha256": "bf7b21ba648e95a5c01a36e4bfa3b154fedc2a6c6f55d5966ec10845a1684e14"
+    }
+  },
+  "orders": [
+    {
+      "order_number": "MK-24521",
+      "ordered_on": "2026-11-02",
+      "customer_name": "加藤 誠",
+      "customer_kana": "カトウ マコト",
+      "product_name": "3人掛けソファ「モリ」",
+      "product_code": "SF-MORI-3-GY",
+      "color": "グレー",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "配達完了",
+      "delivery_date": "2026-11-06",
+      "assembly": "あり",
+      "history": [
+        "11/02 注文受付（オンラインストア）",
+        "11/04 出荷",
+        "11/06 配達完了・組み立て設置"
+      ]
+    },
+    {
+      "order_number": "MK-24533",
+      "ordered_on": "2026-11-03",
+      "customer_name": "鈴木 健太",
+      "customer_kana": "スズキ ケンタ",
+      "product_name": "ダイニングテーブル「カエデ」",
+      "product_code": "TB-KAEDE-150-NA",
+      "color": "ナチュラル",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "配達完了",
+      "delivery_date": "2026-11-08",
+      "assembly": "あり",
+      "history": [
+        "11/03 注文受付（オンラインストア）",
+        "11/06 出荷",
+        "11/08 配達完了・組み立て設置"
+      ]
+    },
+    {
+      "order_number": "MK-24544",
+      "ordered_on": "2026-11-12",
+      "customer_name": "清水 奈々",
+      "customer_kana": "シミズ ナナ",
+      "product_name": "3人掛けソファ「モリ」（カバーリング）",
+      "product_code": "SF-MORI-3-BE",
+      "color": "ベージュ",
+      "quantity": 1,
+      "channel": "直営店（二子玉川店）",
+      "shipping_status": "配送中",
+      "delivery_date": "2026-11-19",
+      "assembly": "あり",
+      "history": [
+        "11/12 注文受付（直営店）",
+        "11/17 出荷"
+      ]
+    },
+    {
+      "order_number": "MK-24577",
+      "ordered_on": "2026-11-09",
+      "customer_name": "中村 浩二",
+      "customer_kana": "ナカムラ コウジ",
+      "product_name": "TVボード「ケヤキ」",
+      "product_code": "TV-KEYAKI-180-BR",
+      "color": "ブラウン",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "配送中",
+      "delivery_date": "2026-11-20",
+      "assembly": "なし",
+      "history": [
+        "11/09 注文受付（オンラインストア）",
+        "11/18 出荷"
+      ]
+    },
+    {
+      "order_number": "MK-24581",
+      "ordered_on": "2026-11-05",
+      "customer_name": "佐藤 美咲",
+      "customer_kana": "サトウ ミサキ",
+      "product_name": "3人掛けソファ「モリ」",
+      "product_code": "SF-MORI-3-GY",
+      "color": "グレー",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "出荷前",
+      "delivery_date": "2026-11-24",
+      "assembly": "あり",
+      "history": [
+        "11/05 注文受付（オンラインストア）",
+        "11/19 配送予定日を変更（11/21 → 11/24）"
+      ]
+    },
+    {
+      "order_number": "MK-24588",
+      "ordered_on": "2026-11-14",
+      "customer_name": "青木 千尋",
+      "customer_kana": "アオキ チヒロ",
+      "product_name": "ベッドフレーム「ヒノキ」ダブル",
+      "product_code": "BD-HINOKI-D-NA",
+      "color": "ナチュラル",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "配達完了",
+      "delivery_date": "2026-11-18",
+      "assembly": "あり",
+      "history": [
+        "11/14 注文受付（オンラインストア）",
+        "11/16 出荷",
+        "11/18 配達完了・組み立て設置"
+      ]
+    },
+    {
+      "order_number": "MK-24602",
+      "ordered_on": "2026-11-08",
+      "customer_name": "高橋 由美",
+      "customer_kana": "タカハシ ユミ",
+      "product_name": "収納チェスト「ナラ」5段",
+      "product_code": "CH-NARA-5-NA",
+      "color": "ナチュラル",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "配達完了",
+      "delivery_date": "2026-11-12",
+      "assembly": "なし（お客様組み立て）",
+      "history": [
+        "11/08 注文受付（オンラインストア）",
+        "11/10 出荷",
+        "11/12 配達完了"
+      ]
+    },
+    {
+      "order_number": "MK-24607",
+      "ordered_on": "2026-11-13",
+      "customer_name": "井上 隆",
+      "customer_kana": "イノウエ タカシ",
+      "product_name": "TVボード「ケヤキ」",
+      "product_code": "TV-KEYAKI-150-NA",
+      "color": "ナチュラル",
+      "quantity": 1,
+      "channel": "直営店（横浜店）",
+      "shipping_status": "出荷前",
+      "delivery_date": "2026-11-26",
+      "assembly": "なし",
+      "history": [
+        "11/13 注文受付（直営店）"
+      ]
+    },
+    {
+      "order_number": "MK-24610",
+      "ordered_on": "2026-11-15",
+      "customer_name": "渡辺 大輔",
+      "customer_kana": "ワタナベ ダイスケ",
+      "product_name": "ダイニングチェア「カエデ」",
+      "product_code": "CR-KAEDE-BR",
+      "color": "ブラウン",
+      "quantity": 2,
+      "channel": "オンラインストア",
+      "shipping_status": "出荷前",
+      "delivery_date": "2026-11-26",
+      "assembly": "なし",
+      "history": [
+        "11/15 注文受付（オンラインストア）：ナチュラル",
+        "11/19 色を変更（ナチュラル → ブラウン）"
+      ]
+    },
+    {
+      "order_number": "MK-24612",
+      "ordered_on": "2026-11-10",
+      "customer_name": "森 雄太",
+      "customer_kana": "モリ ユウタ",
+      "product_name": "収納チェスト「ナラ」3段",
+      "product_code": "CH-NARA-3-BR",
+      "color": "ブラウン",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "配達完了",
+      "delivery_date": "2026-11-14",
+      "assembly": "なし（お客様組み立て）",
+      "history": [
+        "11/10 注文受付（オンラインストア）",
+        "11/12 出荷",
+        "11/14 配達完了"
+      ]
+    },
+    {
+      "order_number": "MK-24625",
+      "ordered_on": "2026-11-11",
+      "customer_name": "山口 学",
+      "customer_kana": "ヤマグチ マナブ",
+      "product_name": "ダイニングチェア「カエデ」",
+      "product_code": "CR-KAEDE-NA",
+      "color": "ナチュラル",
+      "quantity": 4,
+      "channel": "オンラインストア",
+      "shipping_status": "配達完了",
+      "delivery_date": "2026-11-15",
+      "assembly": "なし",
+      "history": [
+        "11/11 注文受付（オンラインストア）",
+        "11/13 出荷",
+        "11/15 配達完了"
+      ]
+    },
+    {
+      "order_number": "MK-24631",
+      "ordered_on": "2026-11-11",
+      "customer_name": "木村 さくら",
+      "customer_kana": "キムラ サクラ",
+      "product_name": "デスク「ブナ」幅120cm",
+      "product_code": "DK-BUNA-120-NA",
+      "color": "ナチュラル",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "配達完了",
+      "delivery_date": "2026-11-16",
+      "assembly": "あり",
+      "history": [
+        "11/11 注文受付（オンラインストア）：色はナチュラルを選択",
+        "11/14 出荷",
+        "11/16 配達完了・組み立て設置（お客様立ち会い）"
+      ]
+    },
+    {
+      "order_number": "MK-24633",
+      "ordered_on": "2026-11-15",
+      "customer_name": "藤田 恭子",
+      "customer_kana": "フジタ キョウコ",
+      "product_name": "ベッドフレーム「ヒノキ」シングル",
+      "product_code": "BD-HINOKI-S-NA",
+      "color": "ナチュラル",
+      "quantity": 1,
+      "channel": "オンラインストア",
+      "shipping_status": "配送中",
+      "delivery_date": "2026-11-20",
+      "assembly": "あり",
+      "history": [
+        "11/15 注文受付（オンラインストア）",
+        "11/18 出荷"
+      ]
+    }
+  ]
+}

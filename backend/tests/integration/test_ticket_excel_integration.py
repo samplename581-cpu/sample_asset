@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import openpyxl
@@ -113,7 +114,7 @@ def test_create_ticket_saves_to_json_and_excel(client: TestClient, tmp_path: Pat
     res = client.post("/api/v1/tickets", json=_VALID_PAYLOAD)
     assert res.status_code == 201
     created = res.json()
-    assert created["ticket_id"].startswith("TKT-")
+    assert re.fullmatch(r"Q[0-9]{4}-[0-9]{2}", created["ticket_id"])
 
     # Excel に1行追記されている
     assert output_path.exists(), "出力 Excel ファイルが作成されていません"
@@ -145,7 +146,7 @@ def test_excel_failure_still_returns_201(
 
     with patch.object(
         client.app.state.sheet_exporter,
-        "append_ticket",
+        "upsert_ticket",
         side_effect=RuntimeError("disk full"),
     ):
         with caplog.at_level(logging.ERROR):
@@ -153,7 +154,7 @@ def test_excel_failure_still_returns_201(
 
     assert res.status_code == 201
     # エラーがログに記録されている
-    assert any("append_ticket" in r.message for r in caplog.records)
+    assert any("sheet_exporter" in r.getMessage() for r in caplog.records)
     # ログに個人情報が含まれない
     for record in caplog.records:
         assert "統合テスト 太郎" not in record.getMessage()

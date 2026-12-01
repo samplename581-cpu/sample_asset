@@ -20,6 +20,21 @@ def build_ticket_title(product_name: str | None, description: str) -> str:
     return title[:200]
 
 
+ResponseType = Literal["一次返信", "回答"]
+DraftSource = Literal["AI回答案", "FAQひな形", "一次返信ひな形", "手入力"]
+
+
+class ResponseRecord(BaseModel):
+    """お客様への返信の記録。本文は保存しない（返信はメールソフト側に残る）。"""
+
+    sent_at: datetime
+    response_type: ResponseType
+    channel: Literal["アプリから送信", "アプリ外で送信"]
+    draft_source: DraftSource | None = None
+    # 下書きを担当者が書き換えてから送ったか（評価基準「人の修正率」の計測に使う）
+    edited: bool | None = None
+
+
 class Ticket(BaseModel):
     ticket_id: str = Field(max_length=40)
     title: str = Field(min_length=1, max_length=200)
@@ -46,7 +61,8 @@ class Ticket(BaseModel):
     has_attachment: bool = False
     version: int = Field(ge=1, default=1)
     first_response_at: datetime | None = None
-    first_response_type: Literal["一次返信", "回答"] | None = None
+    first_response_type: ResponseType | None = None
+    responses: list[ResponseRecord] = Field(default_factory=list)
 
     @field_validator("ticket_id")
     @classmethod
@@ -80,6 +96,7 @@ class TicketUpdate(BaseModel):
     status: str | None = Field(None, max_length=40)
     assigned_team: str | None = Field(None, max_length=80)
     faq_id: str | None = Field(None, pattern=_FAQ_ID_PATTERN)
+    notes: str | None = Field(None, max_length=4000)
     resolution: str | None = Field(None, max_length=10000)
 
     @model_validator(mode="after")
@@ -99,7 +116,105 @@ class FirstResponseCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     responded_at: datetime | None = None  # 省略時はサーバーの現在時刻
-    response_type: Literal["一次返信", "回答"]
+    response_type: ResponseType
+
+
+class ReplyRequest(BaseModel):
+    """担当者が確認・編集した返信文を送る（または送ったことを記録する）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    subject: str = Field(min_length=1, max_length=200, default="お問い合わせへの回答")
+    body: str = Field(min_length=1, max_length=10000)
+    response_type: ResponseType = "回答"
+    draft_source: DraftSource | None = None
+    edited: bool | None = None
+
+
+class ReplyResponse(BaseModel):
+    ticket: TicketResponse
+    delivery: Literal["smtp", "outbox"]
+    first_response_recorded: bool
+
+
+class OrderInfo(BaseModel):
+    order_number: str
+    ordered_on: str | None = None
+    customer_name: str | None = None
+    product_name: str | None = None
+    product_code: str | None = None
+    color: str | None = None
+    quantity: int | None = None
+    channel: str | None = None
+    shipping_status: str | None = None
+    delivery_date: str | None = None
+    assembly: str | None = None
+    history: list[str] = Field(default_factory=list)
+
+
+class FieldSuggestion(BaseModel):
+    value: str
+    confidence: float = Field(ge=0, le=1)
+    source: str
+
+
+class AssistSuggestion(BaseModel):
+    category: FieldSuggestion | None = None
+    priority: FieldSuggestion | None = None
+    handling_type: FieldSuggestion | None = None
+    assigned_team: FieldSuggestion | None = None
+    faq_id: FieldSuggestion | None = None
+
+
+class SimilarCase(BaseModel):
+    text: str
+    count: int
+    similarity: float
+    category: str | None = None
+    priority: str | None = None
+    handling_type: str | None = None
+    assigned_team: str | None = None
+    faq_id: str | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
+class RuleNoteOut(BaseModel):
+    field: str
+    value: str
+    reason: str
+
+
+class FaqCandidate(BaseModel):
+    faq_id: str
+    title: str
+    answer: str | None
+    completion_policy: str | None = None
+    share: float | None = None  # 似た前例でこの FAQ が使われた割合
+    reply_text: str | None = None  # お客様名・署名を差し込んだ返信ひな形（送信はしない）
+
+
+class TicketAssistResponse(BaseModel):
+    """判定の補助情報。すべて「案」であり、確定・送信は担当者が行う。"""
+
+    ticket_id: str
+    needs_human_confirmation: bool = True
+    suggestion: AssistSuggestion
+    basis_rows: int  # 提案の根拠になった過去の問い合わせ件数
+    similar_cases: list[SimilarCase]
+    rule_notes: list[RuleNoteOut]
+    missing_information: list[str]
+    order: OrderInfo | None = None
+    order_candidates: list[OrderInfo] = Field(default_factory=list)
+    faq_candidates: list[FaqCandidate]
+
+
+class HandoffMemoResponse(BaseModel):
+    """専門部署への引き継ぎメモの下書き（社内向け）。送信はしない。"""
+
+    ticket_id: str
+    to_team: str
+    subject: str
+    body: str
 
 
 class TicketResponse(Ticket):
@@ -205,3 +320,8 @@ class ResponseTimeMetrics(BaseModel):
     sl_rate: float | None                               # 返信済みが0件のとき None（0.0〜1.0）
     overdue_open: int                                   # 未返信で now > due_at の件数
     by_response_type: dict[str, ByResponseTypeMetrics]  # キー: "一次返信" / "回答"
+    replies_from_app: int = 0                           # アプリから送った（記録した）返信の件数
+    draft_edited_rate: float | None = None              # 下書きを書き換えてから送った割合（人の修正率）
+
+
+ReplyResponse.model_rebuild()

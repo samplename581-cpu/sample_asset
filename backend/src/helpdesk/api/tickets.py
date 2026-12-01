@@ -2,17 +2,21 @@ import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
-from pydantic import BaseModel, Field
 
 from helpdesk.api.masters import read_master
 from helpdesk.config import Settings, get_settings
 from helpdesk.domain.business_calendar import compute_due_at, deadline_status
 from helpdesk.domain.errors import NotFoundError, ValidationError
-from helpdesk.domain.handoff_template import render_handoff_draft
+from helpdesk.domain.handoff_template import render_handoff_draft, render_handoff_memo
 from helpdesk.domain.models import (
     FirstResponseCreate,
     HandoffDraftResponse,
+    HandoffMemoResponse,
+    ReplyRequest,
+    ReplyResponse,
+    ResponseRecord,
     Ticket,
+    TicketAssistResponse,
     TicketCreate,
     TicketResponse,
     TicketResponsePage,
@@ -26,7 +30,7 @@ logger = logging.getLogger(__name__)
 _TICKET_ID_PATH = Path(
     ...,
     pattern=r"^[A-Z0-9][A-Z0-9_-]{2,39}$",
-    description="Ticket ID (e.g. DEV-001, TKT-00000001)",
+    description="受付番号（例: Q1201-03）",
 )
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
@@ -41,7 +45,27 @@ def _to_ticket_response(ticket: Ticket, settings: Settings) -> TicketResponse:
     now = datetime.now(UTC)
     due = compute_due_at(ticket.created_at, ticket.priority, settings)
     ds = deadline_status(due, ticket.first_response_at, now, settings)
+    if ds in ("ok", "warning", "overdue") and ticket.status == "完了":
+        ds = "closed"  # 返信の記録はないが完了済み（導入前のデータなど）。期限の警告は出さない
     return TicketResponse(**ticket.model_dump(), due_at=due, deadline_status=ds)
+
+
+def sync_sheet(request: Request, ticket: Ticket) -> None:
+    """管理シート（Excel）へ反映する。失敗してもチケットの保存は取り消さない。
+
+    失敗したときは「Excel を再出力」（POST /sheet/rebuild）で追いつける。
+    """
+    exporter = getattr(request.app.state, "sheet_exporter", None)
+    if exporter is None:
+        return
+    try:
+        exporter.upsert_ticket(ticket)
+    except Exception as exc:  # noqa: BLE001
+        logger.error(
+            "sheet_exporter: 反映に失敗しました (%s)。ticket_id=%s",
+            type(exc).__name__,
+            ticket.ticket_id,
+        )
 
 
 @router.get("", response_model=TicketResponsePage)
@@ -50,7 +74,7 @@ def list_tickets(
     status: str | None = Query(None, max_length=40),
     category: str | None = Query(None, max_length=40),
     assigned_team: str | None = Query(None, max_length=80),
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(20, ge=1, le=500),
     cursor: str | None = Query(None, max_length=500),
     settings: Settings = Depends(get_settings),
 ) -> TicketResponsePage:
@@ -86,32 +110,8 @@ def create_ticket(
     service = get_ticket_service(request)
     ticket = service.create_ticket(data)
     response.headers["Location"] = f"{request.url.path}/{ticket.ticket_id}"
-
-    # Excel への追記（ベストエフォート: 失敗してもチケット保存・201 は維持する）
-    sheet_exporter = getattr(request.app.state, "sheet_exporter", None)
-    if sheet_exporter is not None:
-        try:
-            sheet_exporter.append_ticket(ticket)
-        except Exception as exc:  # noqa: BLE001
-            logger.error(
-                "sheet_exporter: append_ticket が予期せず失敗しました (%s)。ticket_id=%s",
-                type(exc).__name__,
-                ticket.ticket_id,
-            )
-
+    sync_sheet(request, ticket)  # 手作業の転記をなくす（ベストエフォート）
     return ticket
-
-
-@router.get("/{ticket_id}/handoff-draft", response_model=HandoffDraftResponse)
-def get_handoff_draft(
-    request: Request,
-    ticket_id: str = _TICKET_ID_PATH,
-    settings: Settings = Depends(get_settings),
-) -> HandoffDraftResponse:
-    service = get_ticket_service(request)
-    ticket = service.get_ticket(ticket_id)
-    now = datetime.now(UTC)
-    return render_handoff_draft(ticket, now, settings)
 
 
 @router.get("/{ticket_id}", response_model=TicketResponse)
@@ -121,8 +121,61 @@ def get_ticket(
     settings: Settings = Depends(get_settings),
 ) -> TicketResponse:
     service = get_ticket_service(request)
+    return _to_ticket_response(service.get_ticket(ticket_id), settings)
+
+
+@router.patch("/{ticket_id}", response_model=TicketResponse)
+def update_ticket(
+    data: TicketUpdate,
+    request: Request,
+    ticket_id: str = _TICKET_ID_PATH,
+    content_type: str | None = Header(None),
+    settings: Settings = Depends(get_settings),
+) -> TicketResponse:
+    """担当者が確定した判定・ステータスを保存する。version が古いと 409（同時編集の防止）。"""
+    service = get_ticket_service(request)
+    updated = service.update_ticket(ticket_id, data)
+    sync_sheet(request, updated)
+    return _to_ticket_response(updated, settings)
+
+
+@router.get("/{ticket_id}/assist", response_model=TicketAssistResponse)
+def get_assist(request: Request, ticket_id: str = _TICKET_ID_PATH) -> TicketAssistResponse:
+    """判定の案（過去の類似事例・分類基準表）・注文情報・FAQ 候補・不足情報を返す。
+
+    LLM は使わない。すべて案であり、確定は担当者が PATCH で行う。
+    """
+    service = get_ticket_service(request)
     ticket = service.get_ticket(ticket_id)
-    return _to_ticket_response(ticket, settings)
+    assist_service = request.app.state.assist_service
+    result: TicketAssistResponse = assist_service.assist(ticket)
+    return result
+
+
+@router.get("/{ticket_id}/handoff-draft", response_model=HandoffDraftResponse)
+def get_handoff_draft(
+    request: Request,
+    ticket_id: str = _TICKET_ID_PATH,
+    settings: Settings = Depends(get_settings),
+) -> HandoffDraftResponse:
+    """お客様への一次返信（「担当部署から○日までにご連絡します」）の下書き。"""
+    service = get_ticket_service(request)
+    ticket = service.get_ticket(ticket_id)
+    return render_handoff_draft(ticket, datetime.now(UTC), settings)
+
+
+@router.get("/{ticket_id}/handoff-memo", response_model=HandoffMemoResponse)
+def get_handoff_memo(
+    request: Request,
+    ticket_id: str = _TICKET_ID_PATH,
+    settings: Settings = Depends(get_settings),
+) -> HandoffMemoResponse:
+    """専門部署への引き継ぎメモ（社内向け）の下書き。送信はしない。"""
+    service = get_ticket_service(request)
+    ticket = service.get_ticket(ticket_id)
+    due = compute_due_at(ticket.created_at, ticket.priority, settings)
+    order = request.app.state.order_book.get(ticket.order_number)
+    return render_handoff_memo(ticket, due, order)
 
 
 @router.post(
@@ -136,6 +189,7 @@ def record_first_response(
     ticket_id: str = _TICKET_ID_PATH,
     settings: Settings = Depends(get_settings),
 ) -> TicketResponse:
+    """アプリの外（メールソフトなど）で返信したときに、初回返信の時刻を記録する。"""
     now = datetime.now(UTC)
     responded_at = data.responded_at if data.responded_at is not None else now
 
@@ -153,31 +207,8 @@ def record_first_response(
         response_type=data.response_type,
         responded_at=responded_at,
     )
+    sync_sheet(request, updated)
     return _to_ticket_response(updated, settings)
-
-
-@router.patch("/{ticket_id}", response_model=Ticket)
-def update_ticket(
-    data: TicketUpdate,
-    request: Request,
-    ticket_id: str = _TICKET_ID_PATH,
-    content_type: str | None = Header(None),
-) -> Ticket:
-    # Accept application/merge-patch+json or application/json
-    service = get_ticket_service(request)
-    return service.update_ticket(ticket_id, data)
-
-
-class ReplyRequest(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    subject: str = Field(min_length=1, max_length=200, default="お問い合わせへの回答")
-    body: str = Field(min_length=1, max_length=10000)
-
-
-class ReplyResponse(BaseModel):
-    sent: bool
-    to: str
 
 
 @router.post("/{ticket_id}/reply", response_model=ReplyResponse, status_code=status.HTTP_200_OK)
@@ -187,17 +218,42 @@ def reply_ticket(
     ticket_id: str = _TICKET_ID_PATH,
     settings: Settings = Depends(get_settings),
 ) -> ReplyResponse:
-    """Send a plain-text reply email to the customer for the given ticket."""
-    ticket_service = get_ticket_service(request)
-    ticket = ticket_service.get_ticket(ticket_id)
+    """担当者が確認した返信文を送り、返信の時刻を自動で記録する。
 
-    if not ticket.customer_email:
-        raise ValidationError("このチケットには顧客メールアドレスが登録されていません")
+    - 担当者がボタンを押したときだけ動く（AI が自動で送ることはない。ゲート G3）。
+    - SMTP が設定されていなければメールは送らず、記録だけ行う（研修の Mock 環境）。
+    - 初回返信が未記録なら、この返信を初回返信として記録する（お客様 FB「自動で記録してほしい」）。
+    """
+    service = get_ticket_service(request)
+    ticket = service.get_ticket(ticket_id)
 
     email_service = EmailService(settings)
-    email_service.send_reply(
-        to_address=ticket.customer_email,
-        subject=data.subject,
-        body=data.body,
+    delivery = "outbox"
+    if email_service.is_configured:
+        if not ticket.customer_email:
+            raise ValidationError("このチケットにはお客様のメールアドレスが登録されていません")
+        email_service.send_reply(to_address=ticket.customer_email, subject=data.subject, body=data.body)
+        delivery = "smtp"
+
+    record = ResponseRecord(
+        sent_at=datetime.now(UTC),
+        response_type=data.response_type,
+        channel="アプリから送信",
+        draft_source=data.draft_source,
+        edited=data.edited,
     )
-    return ReplyResponse(sent=True, to=ticket.customer_email)
+    updated, first = request.app.state.ticket_repository.record_response(ticket_id, record)
+    logger.info(
+        "reply recorded: ticket_id=%s delivery=%s first=%s source=%s edited=%s",
+        ticket_id,
+        delivery,
+        first,
+        data.draft_source,
+        data.edited,
+    )
+    sync_sheet(request, updated)
+    return ReplyResponse(
+        ticket=_to_ticket_response(updated, settings),
+        delivery=delivery,  # type: ignore[arg-type]
+        first_response_recorded=first,
+    )

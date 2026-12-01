@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -119,7 +120,7 @@ def test_list_status_filter(tmp_repo: JsonTicketRepository) -> None:
 
 
 def test_create_ticket_id_prefix(tmp_repo: JsonTicketRepository) -> None:
-    """`create_ticket` で `ticket_id` が `TKT-` プレフィックスであること。"""
+    """`create_ticket` で `ticket_id` が管理シートと同じ「Q+受付月日-連番」であること。"""
     new_ticket = TicketCreate(
         customer_name="新規 顧客",
         customer_email="new@example.com",
@@ -127,7 +128,7 @@ def test_create_ticket_id_prefix(tmp_repo: JsonTicketRepository) -> None:
         description="説明文です",
     )
     created = tmp_repo.create_ticket(new_ticket)
-    assert created.ticket_id.startswith("TKT-")
+    assert re.fullmatch(r"Q[0-9]{4}-[0-9]{2}", created.ticket_id)
     assert created.status == "未対応"
     assert created.created_at.tzinfo is not None
 

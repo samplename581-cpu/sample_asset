@@ -10,6 +10,9 @@
 
 ヘルプデスクの問い合わせに対して、関連文書を検索し、回答案を生成するRAGアプリケーションです。
 
+> **チーム炭水化物（A）の追加機能**：業務観察（11/19）とお客様フィードバック（12/1）をもとに、問い合わせ窓口の「待ち時間」を減らす機能を追加しています。
+> 何を・なぜ作ったかは [docs/fde/01_requirements.md](./docs/fde/01_requirements.md)、判定の案の精度は [docs/fde/ai_quality.md](./docs/fde/ai_quality.md)、12/4 のデモ手順は [docs/fde/demo_guide.md](./docs/fde/demo_guide.md) を見てください。
+
 - Frontend: HTML / CSS / JavaScript
 - Backend: Python 3.14 / FastAPI
 - Vector DB: Chroma（ローカル保存）
@@ -516,7 +519,7 @@ uv run uvicorn helpdesk.main:app --app-dir backend/src --host 127.0.0.1 --port 8
 
 ## 9. （オプション）問い合わせ管理シート再出力手順
 
-アプリの問い合わせフォームから受け付けたチケットは、自動的に`data/runtime/inquiry_management.xlsx`へ転記されます。Excelファイルが開かれているなどの理由で書き込みに失敗した場合は、次のスクリプトで`tickets.json`の全件から出力ファイルを作り直してください。
+アプリの問い合わせフォームから受け付けたチケットは、自動的に`data/runtime/inquiry_management.xlsx`へ転記されます。アプリで保存した判定・ステータス・初回返信も同じ行に反映され、右端に「初回返信期限」「初回返信日時」の列が追加されます（アプリが正、Excelは写し）。画面右上の「📥 管理シート（Excel）」からは、いつでも最新の内容をダウンロードできます（出力ファイルをExcelで開いたままでも使えます）。Excelファイルが開かれているなどの理由で書き込みに失敗した場合は、次のスクリプトで`tickets.json`の全件から出力ファイルを作り直してください。
 
 ```bash
 uv run python backend/scripts/export_inquiry_sheet.py

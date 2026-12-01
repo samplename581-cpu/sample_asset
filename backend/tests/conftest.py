@@ -19,6 +19,18 @@ os.environ["VECTOR_STORE_PROVIDER"] = "numpy"
 
 
 @pytest.fixture(autouse=True)
+def isolate_runtime_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """どのテストも本物の data/runtime（tickets.json・管理シート）に書き込まないようにする。
+
+    個別のテストが RUNTIME_DATA_DIR / SHEET_OUTPUT_PATH を設定した場合はそちらが優先される
+    （autouse fixture が先に動き、テスト側の setenv で上書きされるため）。
+    """
+    runtime = tmp_path / "_isolated_runtime"
+    monkeypatch.setenv("RUNTIME_DATA_DIR", str(runtime))
+    monkeypatch.setenv("SHEET_OUTPUT_PATH", str(runtime / "inquiry_management.xlsx"))
+
+
+@pytest.fixture(autouse=True)
 def reset_settings_cache() -> Generator[None]:
     """Clear the lru_cache on get_settings so env overrides take effect per test."""
     from helpdesk.config import get_settings

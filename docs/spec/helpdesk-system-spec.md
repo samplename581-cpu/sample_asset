@@ -1,5 +1,7 @@
 # Helpdesk Support システム 総合仕様書
 
+> **2026-12-01 更新**：お客様フィードバックを受けて、判定の案（`GET /tickets/{id}/assist`）、注文情報の表示、返信の自動記録（`POST /tickets/{id}/reply`）、引き継ぎメモ（`GET /tickets/{id}/handoff-memo`）、Excel への判定・ステータスの反映とダウンロード（`/sheet/*`）を追加しました。受付番号は `Q月日-連番` 形式に変わりました。機能と根拠の一覧は [docs/fde/01_requirements.md](../fde/01_requirements.md) を参照してください。本書の画面説明は 11/24 時点のものです。
+
 ## 1. システム概要
 
 ### 目的

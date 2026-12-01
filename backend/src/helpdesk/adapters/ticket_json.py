@@ -7,15 +7,19 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from helpdesk.domain.errors import ConflictError, NotFoundError
 from helpdesk.domain.models import (
+    ResponseRecord,
     Ticket,
     TicketCreate,
     TicketPage,
     TicketUpdate,
     build_ticket_title,
 )
+
+_JST = ZoneInfo("Asia/Tokyo")
 
 
 class JsonTicketRepository:
@@ -120,24 +124,30 @@ class JsonTicketRepository:
             raise NotFoundError(f"Ticket with ID '{ticket_id}' not found")
         return self._tickets[ticket_id]
 
-    def _generate_next_ticket_id(self) -> str:
+    def _generate_next_ticket_id(self, created_at: datetime) -> str:
+        """お客様の管理シートと同じ「Q + 受付月日 + 連番」（例: Q1201-03）で採番する。
+
+        連番は受付日（日本時間）ごとに 01 から振る。100 件を超えた日は 3 桁になる。
+        """
+        prefix = "Q" + created_at.astimezone(_JST).strftime("%m%d") + "-"
         max_num = 0
         for tid in self._tickets.keys():
-            if tid.startswith("TKT-"):
-                num_part = tid[4:]
+            if tid.startswith(prefix):
+                num_part = tid[len(prefix) :]
                 if num_part.isdigit():
                     max_num = max(max_num, int(num_part))
-        return f"TKT-{max_num + 1:08d}"
+        return f"{prefix}{max_num + 1:02d}"
 
     def create_ticket(self, data: TicketCreate) -> Ticket:
         with self._lock:
-            ticket_id = self._generate_next_ticket_id()
+            now = datetime.now(UTC)
+            ticket_id = self._generate_next_ticket_id(now)
             ticket = Ticket.model_validate(
                 {
                     "ticket_id": ticket_id,
                     "title": build_ticket_title(data.product_name, data.description),
                     "description": data.description,
-                    "created_at": datetime.now(UTC),
+                    "created_at": now,
                     "customer_name": data.customer_name,
                     "customer_email": data.customer_email,
                     "order_number": data.order_number,
@@ -185,11 +195,43 @@ class JsonTicketRepository:
                 raise NotFoundError(ticket_id)
             if ticket.first_response_at is not None:
                 raise ConflictError(f"{ticket_id} にはすでに初回返信が記録されています")
+            record = ResponseRecord(
+                sent_at=responded_at, response_type=response_type, channel="アプリ外で送信"
+            )
             updated = ticket.model_copy(update={
                 "first_response_at": responded_at,
                 "first_response_type": response_type,
+                "responses": [*ticket.responses, record],
                 "version": ticket.version + 1,
             })
             self._tickets[ticket_id] = updated
             self._save_atomic()
             return updated
+
+    def record_response(self, ticket_id: str, record: ResponseRecord) -> tuple[Ticket, bool]:
+        """返信を記録する。初回返信が未記録なら、あわせて初回返信として記録する。
+
+        Returns:
+            (更新後の Ticket, 初回返信として記録したか)
+        """
+        with self._lock:
+            ticket = self._tickets.get(ticket_id)
+            if ticket is None:
+                raise NotFoundError(ticket_id)
+            update: dict[str, object] = {
+                "responses": [*ticket.responses, record],
+                "version": ticket.version + 1,
+            }
+            first = ticket.first_response_at is None
+            if first:
+                update["first_response_at"] = record.sent_at
+                update["first_response_type"] = record.response_type
+            updated = ticket.model_copy(update=update)
+            self._tickets[ticket_id] = updated
+            self._save_atomic()
+            return updated, first
+
+    def all_tickets(self) -> list[Ticket]:
+        """全件（受付の古い順）。Excel 出力と集計に使う。"""
+        with self._lock:
+            return sorted(self._tickets.values(), key=lambda t: (t.created_at, t.ticket_id))
