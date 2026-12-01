@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     HANDOFF_REPLY_BUSINESS_DAYS: int = 2
     SUPPORT_SIGNATURE: str = "お客様窓口"
 
+    # メール送信（SMTP）設定
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_FROM: str | None = None
+    SMTP_USE_TLS: bool = True
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]

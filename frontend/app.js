@@ -9,7 +9,7 @@ const API_BASE = (window.API_BASE_URL || "http://127.0.0.1:8000") + "/api/v1";
 // ── State ──────────────────────────────────────────────────────────────────
 let currentTicketId = null;
 let nextCursor = null;
-let filterStatus = "";
+let filterKeyword = "";
 let isLoading = false;
 /** @type {Array<Object>} ページネーションで取得済みのチケット全件キャッシュ */
 let loadedTickets = [];
@@ -20,8 +20,9 @@ let sortOrder = "deadline";
 const ticketList      = document.getElementById("ticketList");
 const btnLoadMore     = document.getElementById("btnLoadMore");
 const btnFilter       = document.getElementById("btnFilter");
-const filterInput     = document.getElementById("filterStatus");
+const filterInput     = document.getElementById("filterKeyword");
 const sortSelect      = document.getElementById("sortOrder");
+const statusCheckboxes = document.querySelectorAll("input[name='statusFilter']");
 const noSelection     = document.getElementById("noSelection");
 const ticketDetail    = document.getElementById("ticketDetail");
 const detailId        = document.getElementById("detailId");
@@ -45,6 +46,8 @@ const handoffSection     = document.getElementById("handoffSection");
 const handoffDraftText   = document.getElementById("handoffDraftText");
 const btnCopyHandoff     = document.getElementById("btnCopyHandoff");
 const btnGoFirstResponse = document.getElementById("btnGoFirstResponse");
+const btnReply        = document.getElementById("btnReply");
+const replyDone       = document.getElementById("replyDone");
 const inquiryForm   = document.getElementById("inquiryForm");
 const formInquiry   = document.getElementById("formInquiry");
 const inquiryTypes  = document.getElementById("inquiryTypes");
@@ -263,19 +266,48 @@ function sortedTickets() {
 }
 
 // ── Ticket list ────────────────────────────────────────────────────────────
+
+/** 現在チェックされているステータス値の Set を返す */
+function getCheckedStatuses() {
+  return new Set(
+    [...statusCheckboxes].filter(cb => cb.checked).map(cb => cb.value)
+  );
+}
+
+/** loadedTickets に対してキーワード＋ステータスフィルタを適用して renderTicketList に委ねる */
+function applyFilters() {
+  renderTicketList();
+}
+
+/** フィルタ条件に合うかどうかを返す */
+function ticketMatchesFilter(t) {
+  const keyword = filterKeyword.trim().toLowerCase();
+  const checkedStatuses = getCheckedStatuses();
+
+  // ステータスフィルタ: チェックがあるものだけ表示（全て外れていたら全表示）
+  const statusMatch = checkedStatuses.size === 0 || checkedStatuses.has(t.status);
+  if (!statusMatch) return false;
+  // キーワードフィルタ: ticket_id / title / description の部分一致
+  if (keyword) {
+    const haystack = [t.ticket_id, t.title, t.description]
+      .filter(Boolean).join(" ").toLowerCase();
+    if (!haystack.includes(keyword)) return false;
+  }
+  return true;
+}
+
 async function loadTickets(reset = false) {
   if (isLoading) return;
   isLoading = true;
   btnLoadMore.disabled = true;
 
   if (reset) {
+    loadedTickets = [];
     ticketList.innerHTML = "";
     nextCursor = null;
-    loadedTickets = [];
   }
 
-  const params = new URLSearchParams({ limit: "20" });
-  if (filterStatus.trim()) params.set("status", filterStatus.trim());
+  const params = new URLSearchParams({ limit: "100" });
   if (nextCursor) params.set("cursor", nextCursor);
 
   try {
@@ -284,7 +316,7 @@ async function loadTickets(reset = false) {
     loadedTickets = loadedTickets.concat(data.items);
     nextCursor = data.next_cursor;
 
-    // ソート済みで全件再描画
+    // ソート＋フィルタで全件再描画
     renderTicketList();
     btnLoadMore.disabled = !nextCursor;
 
@@ -298,12 +330,12 @@ async function loadTickets(reset = false) {
 }
 
 /**
- * loadedTickets をソートして ticketList を全件再描画する。
+ * loadedTickets をソート＋フィルタして ticketList を全件再描画する。
  * API は呼ばない（キャッシュのみ使用）。
  */
 function renderTicketList() {
   ticketList.innerHTML = "";
-  const tickets = sortedTickets();
+  const tickets = sortedTickets().filter(ticketMatchesFilter);
   if (tickets.length === 0) {
     const li = document.createElement("li");
     li.className = "placeholder";
@@ -771,13 +803,50 @@ formInquiry.addEventListener("submit", async e => {
   }
 });
 
+// ── Reply ──────────────────────────────────────────────────────────────────
+btnReply.addEventListener("click", async () => {
+  if (!currentTicketId) return;
+  const body = draftText.value.trim();
+  if (!body) {
+    showError("送信する回答文が空です");
+    return;
+  }
+
+  if (!confirm("この回答文を顧客へメールで送信します。よろしいですか？")) return;
+
+  clearError();
+  btnReply.disabled = true;
+  replyDone.classList.add("hidden");
+
+  try {
+    await apiFetch("/tickets/" + currentTicketId + "/reply", {
+      method: "POST",
+      body: JSON.stringify({ body }),
+    });
+    replyDone.classList.remove("hidden");
+  } catch (e) {
+    showError("メール送信に失敗しました: " + e.message);
+  } finally {
+    btnReply.disabled = false;
+  }
+});
+
 // ── Filter ─────────────────────────────────────────────────────────────────
 btnFilter.addEventListener("click", () => {
-  filterStatus = filterInput.value.trim();
-  loadTickets(true);
+  filterKeyword = filterInput.value.trim();
+  applyFilters();
 });
 filterInput.addEventListener("keydown", e => {
   if (e.key === "Enter") btnFilter.click();
+});
+// キーワード入力中はリアルタイムにフィルタ
+filterInput.addEventListener("input", () => {
+  filterKeyword = filterInput.value.trim();
+  applyFilters();
+});
+// ステータスチェックボックス変更時に即時フィルタ
+statusCheckboxes.forEach(cb => {
+  cb.addEventListener("change", applyFilters);
 });
 
 btnLoadMore.addEventListener("click", () => loadTickets(false));

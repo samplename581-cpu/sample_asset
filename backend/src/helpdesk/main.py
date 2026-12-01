@@ -18,6 +18,8 @@ from helpdesk.adapters.factory import create_llm
 from helpdesk.adapters.sheet_excel import ExcelSheetExporter
 from helpdesk.adapters.ticket_json import JsonTicketRepository
 from helpdesk.adapters.vector_numpy import NumpyVectorStore
+from helpdesk.api.faq import load_faq_documents
+from helpdesk.api.faq import router as faq_router
 from helpdesk.api.health import router as health_router
 from helpdesk.api.masters import router as masters_router
 from helpdesk.api.metrics import router as metrics_router
@@ -221,6 +223,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.sheet_exporter = sheet_exporter
     app.state.rag_service = _load_rag_service(settings)
     app.state.llm = create_llm(settings)
+    app.state.faq_documents = load_faq_documents(settings.SEED_DATA_DIR)
+    logger.info("FAQ documents loaded: count=%d", len(app.state.faq_documents))
     yield
     # Shutdown: close resources
     rag_service = getattr(app.state, "rag_service", None)
@@ -410,6 +414,7 @@ app.include_router(tickets_router, prefix=settings.API_PREFIX)
 app.include_router(masters_router, prefix=settings.API_PREFIX)
 app.include_router(rag_router, prefix=settings.API_PREFIX)
 app.include_router(metrics_router, prefix=settings.API_PREFIX)
+app.include_router(faq_router, prefix=settings.API_PREFIX)
 
 # Serve frontend static files if the directory exists (ビルド不要の最小 UI)
 _FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent.parent / "frontend"
