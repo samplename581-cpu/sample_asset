@@ -109,7 +109,7 @@ def test_unlabeled_ticket_can_draft_answer_without_pii(
 
 
 def test_masters_endpoints(client: TestClient) -> None:
-    for name, n in (("categories", 5), ("priorities", 3), ("inquiry-types", 6), ("statuses", 3)):
+    for name, n in (("categories", 6), ("priorities", 3), ("inquiry-types", 6), ("statuses", 3)):
         res = client.get(f"/api/v1/masters/{name}")
         assert res.status_code == 200, name
         assert len(res.json()["items"]) == n

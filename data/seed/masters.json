@@ -34,9 +34,17 @@
     },
     {
       "category_id": "CAT05",
-      "category_name": "店舗・在庫・その他",
-      "description": "・店舗の営業時間や場所\n・在庫の有無、取り置き\n・上記に当てはまらないもの",
+      "category_name": "店舗・在庫",
+      "description": "・店舗の営業時間や場所\n・在庫の有無、取り置き",
       "example_keywords": "店舗、営業時間、在庫、取り置き",
+      "support_team": "窓口担当",
+      "note": null
+    },
+    {
+      "category_id": "CAT06",
+      "category_name": "その他",
+      "description": "・上記に当てはまらないもの",
+      "example_keywords": null,
       "support_team": "窓口担当",
       "note": "判断に迷う場合は、まずこのカテゴリで受け付けて備考に理由を書く"
     }

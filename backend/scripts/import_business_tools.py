@@ -363,6 +363,29 @@ def _ordered(table: dict[str, str], used: set[str], prefix: str) -> list[dict[st
     ]
 
 
+# チームの判断で「その他」を独立させる（メール転記スプシのプルダウンに合わせる）。
+# 分類基準Excelは5区分のままなので、選択肢（masters）だけを分け、分類基準の文書は変えない
+_SPLIT_CATEGORY = "店舗・在庫・その他"
+_OTHER_LINE = "上記に当てはまらないもの"
+
+
+def _split_other(item: dict[str, Any]) -> list[dict[str, Any]]:
+    lines = (item["description"] or "").split("\n")
+    store = [ln for ln in lines if _OTHER_LINE not in ln]
+    return [
+        {**item, "category_name": "店舗・在庫", "description": "\n".join(store) or None,
+         "note": None},
+        {
+            "category_id": "CAT06",
+            "category_name": "その他",
+            "description": f"・{_OTHER_LINE}",
+            "example_keywords": None,
+            "support_team": item["support_team"],
+            "note": item["note"],
+        },
+    ]
+
+
 def _category_documents(
     reader: _Reader, rows: list[tuple[int, dict[str, Any]]], teams: set[str]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -381,16 +404,15 @@ def _category_documents(
         team = reader.lookup(TEAM_IDS, team_raw, loc, "対応先", "UNKNOWN_TEAM", TEAM_ALIASES)
         if team:
             teams.add(team)
-        items.append(
-            {
-                "category_id": CATEGORY_IDS[name],
-                "category_name": name,
-                "description": examples,
-                "example_keywords": keywords,
-                "support_team": team,
-                "note": note,
-            }
-        )
+        item = {
+            "category_id": CATEGORY_IDS[name],
+            "category_name": name,
+            "description": examples,
+            "example_keywords": keywords,
+            "support_team": team,
+            "note": note,
+        }
+        items.extend(_split_other(item) if name == _SPLIT_CATEGORY else [item])
         body = "\n".join(
             [
                 f"カテゴリ: {name}",

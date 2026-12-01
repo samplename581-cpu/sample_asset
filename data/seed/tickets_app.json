@@ -19,6 +19,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -41,6 +42,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -63,6 +65,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -85,6 +88,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -107,6 +111,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -129,6 +134,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -151,6 +157,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -173,6 +180,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -195,6 +203,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -217,6 +226,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -239,6 +249,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -261,6 +272,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -283,6 +295,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -305,6 +318,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -327,6 +341,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -349,6 +364,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -371,6 +387,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -393,6 +410,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -415,6 +433,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   },
   {
@@ -437,6 +456,7 @@
     "notes": null,
     "resolution": null,
     "has_attachment": false,
+    "attachment_file_ids": [],
     "version": 1
   }
 ]
