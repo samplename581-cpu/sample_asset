@@ -365,9 +365,9 @@ function parsePastCase(c) {
 async function loadSimilar(ticket) {
   renderSimilar({ note: "", items: [] });
   try {
-    // 重複除去のため多めに取得し、自分自身・同一内容を除外してから上位3件に絞る
+    // 重複除去のため多めに取得し、自分自身・同一内容を除外してから上位5件に絞る
     const data = await apiFetch("/search", { method: "POST",
-      body: JSON.stringify({ query: ticketQuery(ticket), top_k: 10, document_types: ["past_case"] }) });
+      body: JSON.stringify({ query: ticketQuery(ticket), top_k: 20, document_types: ["past_case"] }) });
     if (currentTicket?.ticket_id !== ticket.ticket_id) return;
     const seen = new Set();
     const items = data.items
@@ -381,7 +381,7 @@ async function loadSimilar(ticket) {
         seen.add(key);
         return true;
       })
-      .slice(0, 3);
+      .slice(0, 5);
     renderSimilar({ note: "", items });
   } catch (e) {
     if (currentTicket?.ticket_id !== ticket.ticket_id) return;
