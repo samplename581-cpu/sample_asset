@@ -21,6 +21,8 @@ from helpdesk.ports.llm import ChatMessage, LLMPort
 from helpdesk.ports.vector_store import VectorStorePort
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from helpdesk.config import Settings
 
 logger = logging.getLogger("helpdesk.services.rag_service")
@@ -38,6 +40,9 @@ NO_REFERENCE_REPLY = (
     "お問い合わせいただき、ありがとうございます。"
     "内容を確認のうえ、担当者より改めてご連絡いたします。今しばらくお待ちください。"
 )
+
+# 分類の参考として AI に見せる、似た過去の問い合わせの件数
+PAST_CASE_HINTS = 5
 
 # 回答案の根拠にする資料の種類
 ANSWER_DOCUMENT_TYPES = ("faq", "classification_rule", "priority_rule")
@@ -111,7 +116,19 @@ class RagService:
         if not query or not query.strip():
             raise ValidationError("Query must not be empty or whitespace only.")
 
-        query_vector = self._embedding.encode_query(query)
+        return self._search_vector(
+            query, self._embedding.encode_query(query), top_k, document_types, access_scope
+        )
+
+    def _search_vector(
+        self,
+        query: str,
+        query_vector: np.ndarray,
+        top_k: int,
+        document_types: list[str] | None,
+        access_scope: str | None,
+    ) -> SearchResponse:
+        """Embedding 済みのベクトルで検索する（同じ問い合わせで何度も Embedding しないため）。"""
         results = self._store.search(
             query_vector=query_vector,
             top_k=top_k,
@@ -148,9 +165,10 @@ class RagService:
 
         # 2. search（access_scope はサーバー側ポリシーから渡す）
         # 過去の問い合わせ（past_case）は答え方を含まず件数も多いので、回答の根拠には使わない
-        search_res = self.search(
-            query=query, top_k=top_k, document_types=list(ANSWER_DOCUMENT_TYPES),
-            access_scope=access_scope,
+        # 問い合わせ文の Embedding は1回だけにして、根拠の検索と過去の問い合わせの検索で使い回す
+        query_vector = self._embedding.encode_query(query)
+        search_res = self._search_vector(
+            query, query_vector, top_k, list(ANSWER_DOCUMENT_TYPES), access_scope
         )
 
         # 3. settings.vector_min_score より低いものを除外
@@ -177,6 +195,18 @@ class RagService:
             citation_map[f"S{idx}"] = item
 
         references_text = _build_references_text(citation_map)
+
+        # 分類の参考に、似た過去の問い合わせで担当者がどう分類したかを別枠で渡す（回答文の根拠にはしない）
+        past = self._search_vector(
+            query, query_vector, PAST_CASE_HINTS, ["past_case"], access_scope
+        ).items
+        # 1行目は題名なので除き、「問い合わせ: … / カテゴリ: … / 対応区分: …」の形で1件1行にする
+        hints = [
+            " / ".join(line.strip() for line in item.snippet.splitlines()[1:] if line.strip())
+            for item in past
+            if item.score >= settings.VECTOR_MIN_SCORE
+        ]
+        past_text = "\n".join("- " + h for h in hints if h)
 
         system_prompt = (
             "あなたは家具販売会社の問い合わせ窓口担当者の回答作成を支援します。\n"
@@ -221,14 +251,20 @@ class RagService:
             "保証期間や保証の内容も書かない（保証が使えるかは担当部署が判断するため）。\n"
             "- 専門部署へ引き継ぐ場合、missing_information に担当者が送る前にやること"
             "（転送、写真の確認など）を必ず挙げる。\n"
+            "- <past_cases> は、似た過去の問い合わせを担当者がどう分類・対応したかの例。"
+            "classification_suggestion（カテゴリ・対応区分・担当・緊急度）を決める参考にする。"
+            "回答文は入っていないので draft_answer の根拠にはせず、citation_ids にも入れない。"
+            "過去のカテゴリ「店舗・在庫・その他」は、今は「店舗・在庫」と「その他」に分かれている。\n"
             "- 回答は依頼者へ自動送信されず、担当者が確認する下書きである。"
         )
 
         facts_block = f"<ticket_facts>\n{ticket_facts}\n</ticket_facts>\n\n" if ticket_facts else ""
+        past_block = f"<past_cases>\n{past_text}\n</past_cases>\n\n" if past_text else ""
         user_prompt = (
             f"<ticket>\n{query}\n</ticket>\n\n"
             f"{facts_block}"
             f"<references>\n{references_text}\n</references>\n\n"
+            f"{past_block}"
             "JSON で回答してください。\n"
             "{\n"
             '  "draft_answer": "...",\n'

@@ -233,7 +233,7 @@ async def test_missing_suggestion_is_none() -> None:
 @pytest.mark.asyncio
 async def test_draft_ignores_past_cases() -> None:
     emb = _FixedEmbedding()
-    texts = ["faq text", "past text"]
+    texts = ["faq text", "ソファ: 返品したい\n問い合わせ: 返品したい\nカテゴリ: 注文変更・キャンセル\n対応区分: FAQで回答"]
     chunks = [
         ChunkRecord("c1", "faq:FAQ-04", texts[0], "配送日を変更したい", "faq.xlsx#1", "faq", "配送関連", 0),
         ChunkRecord("c2", "past_case:Q0801-01", texts[1], "過去: 返品したい", "h.xlsx#5", "past_case", None, 0),
@@ -242,4 +242,24 @@ async def test_draft_ignores_past_cases() -> None:
     llm = _CapturingLLM('{"draft_answer": "ok"}')
     await rag.draft_answer(llm, "返品したい", 5, "rid", _settings())  # type: ignore[arg-type]
     prompt = llm.messages[-1].content
-    assert "配送日を変更したい" in prompt and "過去: 返品したい" not in prompt
+    refs = prompt.split("<references>")[1].split("</references>")[0]
+    assert "配送日を変更したい" in refs and "返品" not in refs  # 回答の根拠には入れない
+    past = prompt.split("<past_cases>")[1].split("</past_cases>")[0]
+    # 分類の参考として、題名を除いた1行で渡す
+    assert "- 問い合わせ: 返品したい / カテゴリ: 注文変更・キャンセル / 対応区分: FAQで回答" in past
+
+
+@pytest.mark.asyncio
+async def test_draft_embeds_query_once() -> None:
+    rag = _rag()
+    calls = 0
+    original = rag._embedding.encode_query
+
+    def counting(text: str):  # type: ignore[no-untyped-def]
+        nonlocal calls
+        calls += 1
+        return original(text)
+
+    rag._embedding.encode_query = counting  # type: ignore[method-assign]
+    await rag.draft_answer(_CapturingLLM('{"draft_answer": "ok"}'), "配送日", 3, "rid", _settings())  # type: ignore[arg-type]
+    assert calls == 1  # 根拠の検索と過去の問い合わせの検索で使い回す
