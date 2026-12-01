@@ -54,6 +54,15 @@ class Settings(BaseSettings):
     SHEET_TEMPLATE_PATH: str = "assets/source/business_tools/inquiry_management.xlsx"
     SHEET_OUTPUT_PATH: str = "data/runtime/inquiry_management.xlsx"
 
+    # 営業時間・期限計算
+    BUSINESS_START: str = "09:00"       # HH:MM 形式
+    BUSINESS_END: str = "18:00"         # HH:MM 形式
+    BUSINESS_TIMEZONE: str = "Asia/Tokyo"
+    HOLIDAYS: str = ""                  # カンマ区切り日付リスト。例: "2026-12-29,2026-12-30"
+    DEADLINE_WARNING_HOURS: int = 2
+    HANDOFF_REPLY_BUSINESS_DAYS: int = 2
+    SUPPORT_SIGNATURE: str = "お客様窓口"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
