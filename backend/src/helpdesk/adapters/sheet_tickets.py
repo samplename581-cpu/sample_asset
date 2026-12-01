@@ -55,6 +55,15 @@ def drive_file_ids(urls: Any) -> list[str]:
     return ids[:10]
 
 
+def mail_url(urls: Any) -> str | None:
+    """GAS が返す元メールのリンクから、Gmail の https リンクだけを使う。"""
+    for url in urls if isinstance(urls, list) else []:
+        parsed = urllib.parse.urlparse(str(url))
+        if parsed.scheme == "https" and parsed.hostname == "mail.google.com" and len(str(url)) <= 500:
+            return str(url)
+    return None
+
+
 def row_to_ticket(row: dict[str, Any]) -> Ticket:
     """スプシ1行をTicketに変換する。不正な行は pydantic.ValidationError / ValueError を送出する。"""
     description = _text(row, "問い合わせ内容（要約）") or ""
@@ -86,6 +95,8 @@ def row_to_ticket(row: dict[str, Any]) -> Ticket:
             "assigned_team": _text(row, "担当"),
             "faq_id": faq_id,
             "status": _text(row, "ステータス") or "未対応",
+            "notes": (_text(row, "備考") or "")[:4000] or None,
+            "original_mail_url": mail_url(row.get("元メールURL")),
             "has_attachment": _text(row, "添付画像") is not None,
             "attachment_file_ids": drive_file_ids(row.get("添付画像URL")),
             "version": 1,

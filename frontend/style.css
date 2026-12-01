@@ -95,6 +95,8 @@ textarea { font-family: inherit; }
 .card-flush { padding: 0; gap: 0; overflow: hidden; }
 .class-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
 .who { display: flex; flex-wrap: wrap; gap: 24px; font-size: 13px; color: var(--sub); }
+.notes { margin-top: 8px; padding: 8px 12px; border-left: 3px solid var(--accent-line); background: var(--accent-weak);
+         font-size: 13px; white-space: pre-wrap; }
 .who strong { color: var(--text); font-weight: 500; }
 .description { font-size: 15px; line-height: 1.8; white-space: pre-wrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }

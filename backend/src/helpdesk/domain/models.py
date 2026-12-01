@@ -50,6 +50,8 @@ class Ticket(BaseModel):
     has_attachment: bool = False
     # 添付写真の Google ドライブのファイルID（画面表示のみ。LLM・検索には渡さない）
     attachment_file_ids: list[str] = Field(default_factory=list, max_length=10)
+    # 元メール（Gmail）へのリンク。画面表示のみ（LLM・検索には渡さない）
+    original_mail_url: str | None = Field(None, max_length=500, pattern=r"^https://mail\.google\.com/")
     version: int = Field(ge=1, default=1)
 
     @field_validator("attachment_file_ids")

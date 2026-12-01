@@ -256,6 +256,14 @@ function selectTicket(ticket) {
   $("detailDesc").textContent = ticket.description;
   // 注文番号は担当者が注文管理システムで調べるために表示する（LLM・検索には渡さない）
   $("detailOrder").textContent = ticket.order_number || "なし";
+  $("detailEmail").textContent = ticket.customer_email || "なし";
+  // 元メール（Gmail）へのリンク。サーバー側で mail.google.com の https だけに絞っている
+  const mailLink = $("detailMailLink");
+  mailLink.classList.toggle("hidden", !ticket.original_mail_url);
+  if (ticket.original_mail_url) mailLink.href = ticket.original_mail_url;
+  // 備考（スプシの備考欄）。表示のみで、検索・回答案生成へは渡さない
+  $("detailNotes").textContent = ticket.notes ? "備考: " + ticket.notes : "";
+  $("detailNotes").classList.toggle("hidden", !ticket.notes);
   // 写真があるのにリンクが無い（Excel から取り込んだチケットなど）ときだけ知らせる
   $("photoNote").classList.toggle("hidden",
     !(ticket.has_attachment && !(ticket.attachment_file_ids || []).length));

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Helpdesk Support</title>
-  <link rel="stylesheet" href="style.css?v=28" />
+  <link rel="stylesheet" href="style.css?v=29" />
 </head>
 <body>
   <header class="topbar">
@@ -133,8 +133,11 @@
             <span>お客様 <strong id="detailCustomer"></strong></span>
             <span>商品 <strong id="detailProduct"></strong></span>
             <span>注文番号 <strong id="detailOrder"></strong></span>
+            <span>メール <strong id="detailEmail"></strong></span>
+            <a id="detailMailLink" class="hidden" target="_blank" rel="noopener noreferrer">元メールを開く</a>
           </div>
           <p id="detailDesc" class="description"></p>
+          <p id="detailNotes" class="notes hidden"></p>
           <div id="detailPhotos" class="photos hidden"></div>
           <p id="photoNote" class="muted hidden">写真あり（このチケットでは表示できません。メールで確認してください）</p>
         </section>

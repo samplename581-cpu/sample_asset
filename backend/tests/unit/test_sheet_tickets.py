@@ -194,3 +194,19 @@ def test_sheet_endpoint_sends_only_filled_fields(
 
         app.state.sheet_push = broken_push
         assert client.post("/api/v1/tickets/TKT-00000001/sheet").status_code == 503
+
+
+def test_notes_and_mail_link_are_imported_and_synced(
+    tmp_seed_dir: Path, tmp_runtime_dir: Path
+) -> None:
+    mail = "https://mail.google.com/mail/u/0/#inbox/abc123"
+    row = _row(備考="写真は2枚目が分かりやすい", 元メールURL=["https://evil.example.com/x", mail])
+    t = rows_to_tickets([row])[0][0]
+    assert (t.notes, t.original_mail_url) == ("写真は2枚目が分かりやすい", mail)
+    assert rows_to_tickets([_row(元メールURL=["http://mail.google.com/x"])])[0][0].original_mail_url is None
+
+    repo = JsonTicketRepository(str(tmp_seed_dir), str(tmp_runtime_dir))
+    repo.sync_from_sheet([t])
+    assert repo.sync_from_sheet(rows_to_tickets([_row(備考="お客様に電話済み")])[0]) == (0, 1)
+    got = repo.get_ticket("Q1124-01")
+    assert got.notes == "お客様に電話済み" and got.original_mail_url == mail  # 空欄のリンクは消さない

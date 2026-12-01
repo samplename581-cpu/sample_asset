@@ -33,6 +33,12 @@ _SECTION_TITLES = {
 _FAQ_ID_RE = re.compile(r"^FAQ-[0-9]{2,4}$")
 
 
+# 参照できる FAQ がないときの一次回答（内容には答えず、受け付けたことだけを伝える）
+NO_REFERENCE_REPLY = (
+    "お問い合わせいただき、ありがとうございます。"
+    "内容を確認のうえ、担当者より改めてご連絡いたします。今しばらくお待ちください。"
+)
+
 # 回答案の根拠にする資料の種類
 ANSWER_DOCUMENT_TYPES = ("faq", "classification_rule", "priority_rule")
 
@@ -153,10 +159,10 @@ class RagService:
         # 4. 根拠が0件なら LLM を呼ばず insufficient_context 固定応答を返す
         if not valid_items:
             return DraftAnswerResponse(
-                draft_answer="参照情報から回答を確認できませんでした。担当者への確認が必要です。",
+                draft_answer=NO_REFERENCE_REPLY,
                 citations=[],
                 needs_human_confirmation=True,
-                missing_information=["関連する社内文書が見つかりませんでした"],
+                missing_information=["FAQ・分類基準に当てはまる資料がない。担当者が個別に回答を作る"],
                 metadata=DraftAnswerResponseMeta(
                     provider=getattr(llm, "provider", settings.LLM_PROVIDER),
                     model=getattr(llm, "model", settings.LLM_MODEL_ID),
@@ -184,6 +190,19 @@ class RagService:
             "- missing_information には、担当者が返信前に社内で確認すべきことを書く"
             "（お客様に聞くことではない）。\n"
             "- <ticket_facts> で登録済みの情報は、お客様に改めて尋ねない。\n"
+            "- 破損・不具合・配送の遅れ・返事の遅れなど、お客様に不便をかけている問い合わせでは、"
+            "draft_answer の最初におわびの一文（例: ご不便をおかけし、申し訳ございません。）を入れる。"
+            "それ以外の問い合わせでは、お問い合わせへのお礼から始める。\n"
+            "- お客様が問い合わせ本文ですでに書いた情報（店舗・商品名・色・希望日など）は、"
+            "改めて尋ねない。FAQ の「〜をお知らせください」は、本文に書かれていない情報だけに使う。\n"
+            "- お客様の希望が FAQ の条件を超えるとき（取り置きの日数を超える、など）は、"
+            "FAQ の条件をそのまま伝える。意味のあいまいな文や、根拠のない「改めてご連絡いたします」は書かない。"
+            "希望に応じられるかの確認を missing_information に書く。\n"
+            "- 参照情報の中に、この問い合わせに直接答える FAQ がない場合は、内容には答えず、"
+            f"draft_answer は「{NO_REFERENCE_REPLY}」とする。"
+            "そのとき citation_ids は空、faq_id は null にし、missing_information に"
+            "「FAQにない問い合わせ。担当者が個別に回答を作る」と、確認すべき点を書く。"
+            "分類（カテゴリ・緊急度・対応区分・担当）は分類基準に沿って提案する。\n"
             "- draft_answer はお客様にそのまま送る本文。出典番号（S1 など）や"
             "社内の確認手順は書かない。\n"
             "- 社内で確認が必要な場合は、確認結果が参照情報どおりだった場合の返信文を書き、"

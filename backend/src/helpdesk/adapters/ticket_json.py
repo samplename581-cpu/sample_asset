@@ -17,7 +17,10 @@ from helpdesk.domain.models import (
 )
 
 # スプシで手直しされたら、アプリにも反映する項目
-SHEET_SYNC_FIELDS = ("category", "priority", "handling_type", "assigned_team", "faq_id", "status")
+SHEET_SYNC_FIELDS = (
+    "category", "priority", "handling_type", "assigned_team", "faq_id", "status",
+    "notes", "original_mail_url",
+)
 
 
 class JsonTicketRepository:
@@ -134,7 +137,7 @@ class JsonTicketRepository:
     def sync_from_sheet(self, tickets: list[Ticket]) -> tuple[int, int]:
         """スプシの行を反映し、(追加数, 更新数) を返す。
 
-        既存チケットは分類・ステータスと添付写真だけをスプシの値に合わせる（スプシを正とする）。
+        既存チケットは分類・ステータス・備考・元メールのリンクと添付写真だけをスプシの値に合わせる（スプシを正とする）。
         本文・お客様情報は上書きしない。スプシの空欄は未入力とみなし、アプリの値を消さない。
         """
         with self._lock:
