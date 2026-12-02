@@ -9,6 +9,8 @@ from helpdesk.domain.business_calendar import compute_due_at, deadline_status
 from helpdesk.domain.errors import NotFoundError, ValidationError
 from helpdesk.domain.handoff_template import render_handoff_draft, render_handoff_memo
 from helpdesk.domain.models import (
+    CustomerMessage,
+    CustomerMessageRequest,
     FirstResponseCreate,
     HandoffDraftResponse,
     HandoffMemoResponse,
@@ -51,25 +53,43 @@ def _to_ticket_response(ticket: Ticket, settings: Settings, request: Request | N
     if assist_service is not None and (ticket.category is None or ticket.priority is None):
         suggested_category, suggested_priority = assist_service.quick_suggest(ticket)
     effective_priority = ticket.priority or suggested_priority
-    due = compute_due_at(ticket.created_at, effective_priority, settings)
-    ds = deadline_status(due, ticket.first_response_at, now, settings)
-    if ds in ("ok", "warning", "overdue") and ticket.status == "完了":
-        ds = "closed"
+    awaiting = awaiting_reply_since(ticket)
+    if awaiting is not None:
+        due = compute_due_at(awaiting, effective_priority, settings)
+        ds = deadline_status(due, None, now, settings)
+    else:
+        due = compute_due_at(ticket.created_at, effective_priority, settings)
+        ds = deadline_status(due, ticket.first_response_at, now, settings)
+        if ds in ("ok", "warning", "overdue") and ticket.status == "完了":
+            ds = "closed"
     return TicketResponse(
         **ticket.model_dump(),
         due_at=due,
         deadline_status=ds,
         suggested_category=suggested_category if ticket.category is None else None,
         suggested_priority=suggested_priority if ticket.priority is None else None,
+        awaiting_reply_since=awaiting,
     )
 
 
-def sync_sheet(request: Request, ticket: Ticket) -> None:
+def awaiting_reply_since(ticket: Ticket) -> datetime | None:
+    if not ticket.customer_messages:
+        return None
+    latest = max(m.received_at for m in ticket.customer_messages)
+    replies = [r.sent_at for r in ticket.responses]
+    if ticket.first_response_at is not None:
+        replies.append(ticket.first_response_at)
+    if replies and max(replies) >= latest:
+        return None
+    return latest
+
+
+def sync_sheet(request: Request, ticket: Ticket, previous: Ticket | None = None) -> None:
     exporter = getattr(request.app.state, "sheet_exporter", None)
     if exporter is None:
         return
     try:
-        exporter.upsert_ticket(ticket)
+        exporter.upsert_ticket(ticket, previous)
     except Exception as exc:  # noqa: BLE001
         logger.error(
             "sheet_exporter: 反映に失敗しました (%s)。ticket_id=%s",
@@ -143,8 +163,9 @@ def update_ticket(
     settings: Settings = Depends(get_settings),
 ) -> TicketResponse:
     service = get_ticket_service(request)
+    previous = service.get_ticket(ticket_id)
     updated = service.update_ticket(ticket_id, data)
-    sync_sheet(request, updated)
+    sync_sheet(request, updated, previous)
     return _to_ticket_response(updated, settings, request)
 
 
@@ -230,7 +251,7 @@ def record_first_response(
         response_type=data.response_type,
         responded_at=responded_at,
     )
-    sync_sheet(request, updated)
+    sync_sheet(request, updated, ticket)
     return _to_ticket_response(updated, settings, request)
 
 
@@ -268,7 +289,7 @@ def reply_ticket(
         data.draft_source,
         data.edited,
     )
-    sync_sheet(request, updated)
+    sync_sheet(request, updated, ticket)
     return ReplyResponse(
         ticket=_to_ticket_response(updated, settings, request),
         delivery=delivery,  # type: ignore[arg-type]
@@ -288,7 +309,7 @@ def send_internal_message(
     settings: Settings = Depends(get_settings),
 ) -> InternalMessageResponse:
     service = get_ticket_service(request)
-    service.get_ticket(ticket_id)
+    previous = service.get_ticket(ticket_id)
 
     email_service = EmailService(settings)
     address = settings.team_email_map.get(data.to_team)
@@ -300,8 +321,34 @@ def send_internal_message(
     message = InternalMessage(sent_at=datetime.now(UTC), to_team=data.to_team, subject=data.subject)
     updated = request.app.state.ticket_repository.record_internal_message(ticket_id, message)
     logger.info("internal message recorded: ticket_id=%s delivery=%s", ticket_id, delivery)
-    sync_sheet(request, updated)
+    sync_sheet(request, updated, previous)
     return InternalMessageResponse(
         ticket=_to_ticket_response(updated, settings, request),
         delivery=delivery,  # type: ignore[arg-type]
     )
+
+
+@router.post(
+    "/{ticket_id}/customer-message",
+    response_model=TicketResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_customer_message(
+    data: CustomerMessageRequest,
+    request: Request,
+    ticket_id: str = _TICKET_ID_PATH,
+    settings: Settings = Depends(get_settings),
+) -> TicketResponse:
+    now = datetime.now(UTC)
+    received_at = data.received_at or now
+    service = get_ticket_service(request)
+    previous = service.get_ticket(ticket_id)
+    if received_at > now:
+        raise ValidationError("received_at は現在時刻より未来にできません")
+    if received_at < previous.created_at:
+        raise ValidationError("received_at は受付日時より前にできません")
+    message = CustomerMessage(received_at=received_at, body=data.body)
+    updated = request.app.state.ticket_repository.add_customer_message(ticket_id, message)
+    logger.info("customer message added: ticket_id=%s", ticket_id)
+    sync_sheet(request, updated, previous)
+    return _to_ticket_response(updated, settings, request)

@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
-from helpdesk.domain.errors import ConflictError
+from helpdesk.domain.errors import ConflictError, NotFoundError
+from helpdesk.domain.models import Ticket
 
 router = APIRouter(prefix="/sheet", tags=["sheet"])
 
@@ -41,3 +42,23 @@ def rebuild_sheet(request: Request) -> RebuildResponse:
             "管理シートを作り直せませんでした。出力ファイルを Excel で開いている場合は閉じてから再実行してください。"
         )
     return RebuildResponse(rows=len(tickets), output_path=str(exporter.output_path))
+
+
+class SheetStatus(BaseModel):
+    pending: int
+    output_path: str
+
+
+@router.get("/status", response_model=SheetStatus)
+def sheet_status(request: Request) -> SheetStatus:
+    repo = request.app.state.ticket_repository
+    exporter = request.app.state.sheet_exporter
+
+    def load(tid: str) -> Ticket | None:
+        try:
+            return repo.get_ticket(tid)  # type: ignore[no-any-return]
+        except NotFoundError:
+            return None
+
+    exporter.flush_pending(load)
+    return SheetStatus(pending=exporter.pending_count, output_path=str(exporter.output_path))

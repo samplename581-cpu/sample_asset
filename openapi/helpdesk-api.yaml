@@ -166,6 +166,14 @@ paths:
         - {name: ticket_id, in: path, required: true, schema: {type: string}}
       responses:
         "200": {description: InternalMessageResponse}
+  /tickets/{ticket_id}/customer-message:
+    post:
+      operationId: addCustomerMessage
+      tags: [tickets]
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "201": {description: TicketResponse}
   /sheet/download:
     get:
       operationId: downloadSheet
@@ -314,6 +322,15 @@ components:
         internal_messages:
           type: array
           items: {$ref: "#/components/schemas/InternalMessage"}
+        customer_messages:
+          type: array
+          items: {$ref: "#/components/schemas/CustomerMessage"}
+    CustomerMessage:
+      type: object
+      required: [received_at, body]
+      properties:
+        received_at: {type: string, format: date-time}
+        body: {type: string, minLength: 1, maxLength: 10000}
     InternalMessage:
       type: object
       required: [sent_at, to_team, subject]

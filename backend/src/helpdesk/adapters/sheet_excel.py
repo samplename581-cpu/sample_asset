@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import logging
 import os
 import re
@@ -47,6 +48,8 @@ _HEADER_TO_FIELD: dict[str, str] = {
     INTERNAL_HEADER: "_internal",
 }
 
+_APP_OWNED = {"_due_at", "_first_response_at", "_internal"}
+
 _RANGE_END = re.compile(r"(\$?[A-Z]{1,3}\$?)(\d+)(?=[,\s)\"]|$)")
 _CAPACITY_MARGIN = 200
 
@@ -60,6 +63,14 @@ def _fmt_jst(dt: datetime | None) -> str | None:
 DueAtFn = Callable[[Ticket], datetime]
 
 
+def _norm(v: Any) -> str:
+    return "" if v is None else str(v).strip()
+
+
+def _same(a: Any, b: Any) -> bool:
+    return _norm(a) == _norm(b)
+
+
 class ExcelSheetExporter:
     def __init__(
         self, template_path: str, output_path: str, due_at_fn: DueAtFn | None = None
@@ -68,6 +79,8 @@ class ExcelSheetExporter:
         self._output_path = Path(output_path)
         self._due_at_fn = due_at_fn
         self._lock = threading.Lock()
+        self._pending_path = self._output_path.with_name(self._output_path.name + ".pending.json")
+        self._pending: dict[str, dict[str, Any] | None] = self._load_pending()
 
     @property
     def output_path(self) -> Path:
@@ -77,42 +90,87 @@ class ExcelSheetExporter:
     # Public API
     # ------------------------------------------------------------------
 
+    @property
+    def pending_count(self) -> int:
+        return len(self._pending)
+
     def append_ticket(self, ticket: Ticket) -> None:
         self.upsert_ticket(ticket)
 
-    def upsert_ticket(self, ticket: Ticket) -> bool:
+    def upsert_ticket(self, ticket: Ticket, previous: Ticket | None = None) -> bool:
         with self._lock:
-            try:
-                self._ensure_output_exists()
-                wb = openpyxl.load_workbook(self._output_path)
-                ws = wb.worksheets[0]
-                header_row, col_map = self._detect_header(ws)
-                if header_row is None or "受付番号" not in col_map:
-                    logger.warning(
-                        "sheet_exporter: 見出し行が見つかりません。ticket_id=%s", ticket.ticket_id
-                    )
-                    return False
-                col_map = self._ensure_extra_headers(ws, header_row, col_map)
-                id_col = col_map["受付番号"]
-                row_num = self._find_row(ws, header_row, id_col, ticket.ticket_id)
+            if ticket.ticket_id not in self._pending:
+                self._pending[ticket.ticket_id] = previous.model_dump(mode="json") if previous else None
+            ok = self._write_batch({ticket.ticket_id: ticket})
+            return ok
+
+    def flush_pending(self, load: Callable[[str], Ticket | None]) -> int:
+        with self._lock:
+            if not self._pending:
+                return 0
+            tickets = {tid: t for tid in list(self._pending) if (t := load(tid)) is not None}
+            for tid in list(self._pending):
+                if tid not in tickets:
+                    self._pending.pop(tid, None)
+            if tickets and self._write_batch(tickets):
+                return len(tickets)
+            self._save_pending()
+            return 0
+
+    def _write_batch(self, extra: dict[str, Ticket]) -> bool:
+        try:
+            self._ensure_output_exists()
+            wb = openpyxl.load_workbook(self._output_path)
+            ws = wb.worksheets[0]
+            header_row, col_map = self._detect_header(ws)
+            if header_row is None or "受付番号" not in col_map:
+                logger.warning("sheet_exporter: 見出し行が見つかりません。")
+                return False
+            col_map = self._ensure_extra_headers(ws, header_row, col_map)
+            id_col = col_map["受付番号"]
+            last_row = header_row
+            for tid, ticket in extra.items():
+                prev_raw = self._pending.get(tid)
+                previous = Ticket.model_validate(prev_raw) if prev_raw else None
+                row_num = self._find_row(ws, header_row, id_col, tid)
                 if row_num is None:
-                    row_num = self._find_empty_row(ws, header_row, id_col)
-                self._write_row(ws, row_num, col_map, ticket)
-                self._ensure_capacity(wb, ws, row_num)
-                self._save_atomic(wb)
-                return True
-            except PermissionError:
-                logger.error(
-                    "sheet_exporter: ファイルが開かれていて保存できません。ticket_id=%s",
-                    ticket.ticket_id,
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.error(
-                    "sheet_exporter: 書き込みエラー (%s)。ticket_id=%s",
-                    type(exc).__name__,
-                    ticket.ticket_id,
-                )
-            return False
+                    row_num = self._find_append_row(ws, header_row, id_col)
+                    self._write_row(ws, row_num, col_map, ticket)
+                else:
+                    self._merge_row(ws, row_num, col_map, ticket, previous)
+                last_row = max(last_row, row_num)
+            self._ensure_capacity(wb, ws, last_row)
+            self._save_atomic(wb)
+            for tid in extra:
+                self._pending.pop(tid, None)
+            self._save_pending()
+            return True
+        except PermissionError:
+            logger.warning(
+                "sheet_exporter: ファイルが開かれているため反映待ちにしました。pending=%d",
+                len(self._pending),
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.error("sheet_exporter: 書き込みエラー (%s)。pending=%d", type(exc).__name__, len(self._pending))
+        self._save_pending()
+        return False
+
+    def _load_pending(self) -> dict[str, dict[str, Any] | None]:
+        try:
+            data = json.loads(self._pending_path.read_text(encoding="utf-8"))
+            return dict(data) if isinstance(data, dict) else {}
+        except (FileNotFoundError, ValueError):
+            return {}
+
+    def _save_pending(self) -> None:
+        try:
+            if self._pending:
+                self._pending_path.parent.mkdir(parents=True, exist_ok=True)
+                self._pending_path.write_text(json.dumps(self._pending, ensure_ascii=False), encoding="utf-8")
+            elif self._pending_path.exists():
+                self._pending_path.unlink()
+        except OSError:
+            logger.error("sheet_exporter: 反映待ちの保存に失敗しました。")
 
     def rebuild(self, tickets: list[Ticket]) -> bool:
         """テンプレートから出力ファイルを作り直し、全チケットを古い順に書き込む。"""
@@ -122,6 +180,8 @@ class ExcelSheetExporter:
                 if wb is None:
                     return False
                 self._save_atomic(wb)
+                self._pending.clear()
+                self._save_pending()
                 return True
             except PermissionError:
                 logger.error("sheet_exporter: rebuild: ファイルが開かれていて保存できません。")
@@ -244,12 +304,28 @@ class ExcelSheetExporter:
         return None
 
     @staticmethod
-    def _find_empty_row(ws: Any, header_row: int, id_col: int) -> int:
+    def _find_append_row(ws: Any, header_row: int, id_col: int) -> int:
+        last = header_row
         for row in ws.iter_rows(min_row=header_row + 1, min_col=id_col, max_col=id_col):
             cell = row[0]
-            if cell.value is None or str(cell.value).strip() == "":
-                return int(cell.row)
-        return int(ws.max_row) + 1
+            if cell.value is not None and str(cell.value).strip() != "":
+                last = int(cell.row)
+        return last + 1
+
+    def _merge_row(
+        self, ws: Any, row_num: int, col_map: dict[str, int], ticket: Ticket, previous: Ticket | None
+    ) -> None:
+        for header_name, key in _HEADER_TO_FIELD.items():
+            col = col_map.get(header_name)
+            if col is None:
+                continue
+            cell = ws.cell(row=row_num, column=col)
+            new = self._cell_value(ticket, key)
+            current = cell.value
+            if key in _APP_OWNED or current is None or str(current).strip() == "":
+                cell.value = new
+            elif previous is not None and _same(current, self._cell_value(previous, key)):
+                cell.value = new
 
     def _write_row(self, ws: Any, row_num: int, col_map: dict[str, int], ticket: Ticket) -> None:
         for header_name, key in _HEADER_TO_FIELD.items():

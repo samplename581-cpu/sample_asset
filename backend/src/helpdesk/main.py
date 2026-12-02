@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -212,6 +213,21 @@ def _check_sheet_template(template_path: str) -> None:
         )
 
 
+async def _flush_sheet_loop(app: FastAPI, interval: float = 30.0) -> None:
+    def load(tid: str) -> Ticket | None:
+        try:
+            return app.state.ticket_repository.get_ticket(tid)  # type: ignore[no-any-return]
+        except NotFoundError:
+            return None
+
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(app.state.sheet_exporter.flush_pending, load)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("sheet_exporter: 反映待ちの再試行に失敗しました (%s)", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
@@ -243,7 +259,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         signature=settings.SUPPORT_SIGNATURE,
         category_rules=load_category_rules(seed_dir / "masters.json"),
     )
+    flush_task = asyncio.create_task(_flush_sheet_loop(app))
     yield
+    flush_task.cancel()
     # Shutdown: close resources
     rag_service = getattr(app.state, "rag_service", None)
     if rag_service is not None:

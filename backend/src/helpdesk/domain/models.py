@@ -32,6 +32,11 @@ class ResponseRecord(BaseModel):
     edited: bool | None = None
 
 
+class CustomerMessage(BaseModel):
+    received_at: datetime
+    body: str = Field(min_length=1, max_length=10000)
+
+
 class InternalMessage(BaseModel):
     sent_at: datetime
     to_team: str = Field(max_length=80)
@@ -67,6 +72,7 @@ class Ticket(BaseModel):
     first_response_type: ResponseType | None = None
     responses: list[ResponseRecord] = Field(default_factory=list)
     internal_messages: list[InternalMessage] = Field(default_factory=list)
+    customer_messages: list[CustomerMessage] = Field(default_factory=list)
 
     @field_validator("ticket_id")
     @classmethod
@@ -137,6 +143,13 @@ class ReplyResponse(BaseModel):
     ticket: TicketResponse
     delivery: Literal["smtp", "outbox"]
     first_response_recorded: bool
+
+
+class CustomerMessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    body: str = Field(min_length=1, max_length=10000)
+    received_at: datetime | None = None
 
 
 class InternalMessageRequest(BaseModel):
@@ -233,6 +246,7 @@ class TicketResponse(Ticket):
     deadline_status: str
     suggested_category: str | None = None
     suggested_priority: str | None = None
+    awaiting_reply_since: datetime | None = None
 
 
 class TicketResponsePage(BaseModel):

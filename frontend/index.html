@@ -14,6 +14,7 @@
       <a href="/faq.html" class="btn-secondary btn-link">🔍 FAQ 検索</a>
       <a id="btnDownloadSheet" href="/api/v1/sheet/download" class="btn-secondary btn-link"
          title="アプリの内容をすべて書いた管理シートをダウンロードします（Excel を開いたままでも使えます）">📥 管理シート（Excel）</a>
+      <span id="sheetPending" class="badge badge-mock hidden" title="管理シートが Excel で開かれているため、閉じると自動で反映されます"></span>
       <button id="btnNewInquiry" class="btn-secondary">＋ 新規問い合わせ</button>
       <span id="providerBadge" class="badge badge-other">接続先を確認中…</span>
     </span>
@@ -22,33 +23,36 @@
   <div class="layout">
     <aside class="pane-left">
       <div id="countTiles" class="count-tiles" aria-label="件数"></div>
-      <div id="metricsBar" class="metrics-bar">
-        <span id="metricsText" class="metrics-text">集計を読み込み中…</span>
-      </div>
-      <div class="status-filter-row">
-        <label class="status-cb"><input type="checkbox" name="statusFilter" value="未対応" checked /><span>未対応</span></label>
-        <label class="status-cb"><input type="checkbox" name="statusFilter" value="対応中" checked /><span>対応中</span></label>
-        <label class="status-cb"><input type="checkbox" name="statusFilter" value="完了" /><span>完了</span></label>
-      </div>
-      <div class="filter-grid">
-        <select id="filterCategory" aria-label="カテゴリで絞り込み"><option value="">カテゴリ：すべて</option></select>
-        <select id="filterPriority" aria-label="緊急度で絞り込み"><option value="">緊急度：すべて</option></select>
-        <select id="filterTeam" aria-label="担当で絞り込み"><option value="">担当：すべて</option></select>
-        <select id="sortOrder" aria-label="並び順">
-          <option value="deadline">期限が近い順（緊急度×経過時間）</option>
-          <option value="priority">緊急度が高い順</option>
-          <option value="oldest">受付が古い順</option>
-          <option value="newest">受付が新しい順</option>
-        </select>
-      </div>
       <div class="filter-row">
-        <input id="filterKeyword" type="text" placeholder="受付番号・お名前・注文番号・内容で検索" />
+        <input id="filterKeyword" type="text" placeholder="検索（受付番号・お名前・内容など）" />
+        <button id="btnToggleFilter" type="button" class="filter-toggle">絞り込み</button>
+      </div>
+      <div id="filterPanel" class="filter-panel hidden">
+        <div class="status-filter-row">
+          <label class="status-cb"><input type="checkbox" name="statusFilter" value="未対応" checked /><span>未対応</span></label>
+          <label class="status-cb"><input type="checkbox" name="statusFilter" value="対応中" checked /><span>対応中</span></label>
+          <label class="status-cb"><input type="checkbox" name="statusFilter" value="完了" /><span>完了</span></label>
+        </div>
+        <div class="filter-grid">
+          <select id="filterCategory" aria-label="カテゴリで絞り込み"><option value="">カテゴリ：すべて</option></select>
+          <select id="filterPriority" aria-label="緊急度で絞り込み"><option value="">緊急度：すべて</option></select>
+          <select id="filterTeam" aria-label="担当で絞り込み"><option value="">担当：すべて</option></select>
+          <select id="sortOrder" aria-label="並び順">
+            <option value="deadline">期限が近い順</option>
+            <option value="priority">緊急度が高い順</option>
+            <option value="oldest">受付が古い順</option>
+            <option value="newest">受付が新しい順</option>
+          </select>
+        </div>
       </div>
       <ul id="ticketList" class="ticket-list">
         <li class="placeholder">読み込み中…</li>
       </ul>
       <div class="pagination-row">
         <button id="btnLoadMore" disabled>さらに読み込む</button>
+        <div id="metricsBar" class="metrics-bar">
+          <span id="metricsText" class="metrics-text">集計を読み込み中…</span>
+        </div>
       </div>
     </aside>
 
@@ -121,33 +125,46 @@
           </div>
           <pre id="mailBody" class="mail-body"></pre>
           <div id="mailAttach" class="mail-attach hidden"></div>
+          <div id="mailThread"></div>
+          <details id="followupBox" class="followup-box">
+            <summary>お客様からの追加連絡を貼り付ける</summary>
+            <textarea id="followupText" rows="5" placeholder="お客様から届いた2通目以降のメールの本文を貼り付けてください"></textarea>
+            <div class="action-row small-row">
+              <button id="btnAddFollowup" class="btn-secondary btn-small">追加する</button>
+            </div>
+          </details>
         </section>
 
         <div id="missingBox" class="notice-box hidden">
-          <strong>確認が必要なこと</strong>
           <ul id="missingList"></ul>
         </div>
 
-        <details id="orderSection" class="card hidden" open>
-          <summary class="card-summary">注文情報</summary>
+        <details id="orderSection" class="card fold hidden">
+          <summary id="orderSummary" class="card-summary">注文情報</summary>
           <div id="orderBody"></div>
         </details>
 
         <section class="card">
-          <h3>判定 <span class="h-note">候補を入れてあります。確認して必要なら直してください</span></h3>
-          <div id="judgeForm" class="judge-grid"></div>
-          <div class="field-inline">
-            <label for="jNotes">備考</label>
-            <input id="jNotes" type="text" maxlength="4000" placeholder="例）写真あり。使用はできる" />
+          <div class="judge-line">
+            <span class="judge-label">判定</span>
+            <span id="judgeSummary" class="judge-summary"></span>
+            <button id="btnToggleJudge" type="button" class="btn-link-plain">変更する</button>
           </div>
-          <ul id="ruleNotes" class="rule-notes"></ul>
-          <details id="similarBox" class="similar-box">
-            <summary id="similarSummary">過去の似た問い合わせ</summary>
-            <table class="similar-table">
-              <thead><tr><th>内容（要約）</th><th>件数</th><th>カテゴリ</th><th>緊急度</th><th>対応区分</th><th>FAQ</th><th>備考</th></tr></thead>
-              <tbody id="similarBody"></tbody>
-            </table>
-          </details>
+          <div id="judgeDetail" class="hidden">
+            <div id="judgeForm" class="judge-grid"></div>
+            <div class="field-inline">
+              <label for="jNotes">備考</label>
+              <input id="jNotes" type="text" maxlength="4000" placeholder="例）写真あり。使用はできる" />
+            </div>
+            <ul id="ruleNotes" class="rule-notes"></ul>
+            <details id="similarBox" class="similar-box">
+              <summary id="similarSummary">過去の似た問い合わせ</summary>
+              <table class="similar-table">
+                <thead><tr><th>内容（要約）</th><th>件数</th><th>カテゴリ</th><th>緊急度</th><th>対応区分</th><th>FAQ</th><th>備考</th></tr></thead>
+                <tbody id="similarBody"></tbody>
+              </table>
+            </details>
+          </div>
         </section>
 
         <section class="card">
@@ -160,19 +177,22 @@
           </div>
           <div id="faqCandidates" class="faq-chips"></div>
           <textarea id="replyText" rows="10"></textarea>
-          <div class="action-row small-row">
-            <span id="composerSource" class="composer-source"></span>
-            <button id="btnHandoffDraft" class="btn-secondary btn-small">一次返信のひな形</button>
-            <button id="btnDraft" class="btn-secondary btn-small">AI で回答案</button>
-            <button id="btnToInternal" class="btn-secondary btn-small">この文面を専門部署にも送る ↓</button>
-          </div>
-          <div id="draftInfo" class="hidden">
-            <ul id="citationList" class="source-list"></ul>
-            <p id="draftMeta" class="meta-text"></p>
-          </div>
+          <details class="more-tools">
+            <summary>その他</summary>
+            <div class="action-row small-row">
+              <span id="composerSource" class="composer-source"></span>
+              <button id="btnHandoffDraft" class="btn-secondary btn-small">一次返信のひな形</button>
+              <button id="btnDraft" class="btn-secondary btn-small">AI で回答案</button>
+              <button id="btnToInternal" class="btn-secondary btn-small">この文面を専門部署にも送る</button>
+            </div>
+            <div id="draftInfo" class="hidden">
+              <ul id="citationList" class="source-list"></ul>
+              <p id="draftMeta" class="meta-text"></p>
+            </div>
+          </details>
         </section>
 
-        <section class="card">
+        <section id="internalSection" class="card hidden">
           <div class="card-title-row">
             <label class="send-check"><input type="checkbox" id="chkInternal" /> 専門部署へ連絡する</label>
             <select id="internalTeam" aria-label="連絡先"></select>
@@ -187,10 +207,10 @@
         </div>
         <div id="confirmDone" class="hidden done-box" aria-live="polite"></div>
 
-        <section class="card">
-          <h3>対応の記録</h3>
+        <details class="card fold">
+          <summary id="logSummary" class="card-summary">対応の記録</summary>
           <ul id="responseLog" class="response-log"></ul>
-        </section>
+        </details>
       </div>
     </main>
   </div>

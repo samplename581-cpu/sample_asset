@@ -20,6 +20,7 @@ const sortSelect         = document.getElementById("sortOrder");
 const countTiles         = document.getElementById("countTiles");
 const metricsText        = document.getElementById("metricsText");
 const providerBadge      = document.getElementById("providerBadge");
+const sheetPending       = document.getElementById("sheetPending");
 const noSelection        = document.getElementById("noSelection");
 const ticketDetail       = document.getElementById("ticketDetail");
 const detailId           = document.getElementById("detailId");
@@ -29,6 +30,10 @@ const mailSubject        = document.getElementById("mailSubject");
 const mailFrom           = document.getElementById("mailFrom");
 const mailBody           = document.getElementById("mailBody");
 const mailAttach         = document.getElementById("mailAttach");
+const mailThread         = document.getElementById("mailThread");
+const followupBox        = document.getElementById("followupBox");
+const followupText       = document.getElementById("followupText");
+const btnAddFollowup     = document.getElementById("btnAddFollowup");
 const missingBox         = document.getElementById("missingBox");
 const missingList        = document.getElementById("missingList");
 const orderSection       = document.getElementById("orderSection");
@@ -68,6 +73,14 @@ const btnOpenCreated     = document.getElementById("btnOpenCreated");
 const btnNewInquiry      = document.getElementById("btnNewInquiry");
 const btnSubmitInq       = document.getElementById("btnSubmitInquiry");
 const statusCheckboxes   = document.querySelectorAll("input[name='statusFilter']");
+const btnToggleFilter    = document.getElementById("btnToggleFilter");
+const filterPanel        = document.getElementById("filterPanel");
+const judgeSummary       = document.getElementById("judgeSummary");
+const btnToggleJudge     = document.getElementById("btnToggleJudge");
+const judgeDetail        = document.getElementById("judgeDetail");
+const orderSummary       = document.getElementById("orderSummary");
+const internalSection    = document.getElementById("internalSection");
+const logSummary         = document.getElementById("logSummary");
 
 const HANDOFF = "専門部署へ引き継ぎ";
 const DESK = "窓口担当";
@@ -209,6 +222,7 @@ function renderCounts() {
       b.title = `${tile.label}だけを表示`;
       b.addEventListener("click", () => {
         statusCheckboxes.forEach(cb => { cb.checked = cb.value === tile.status; });
+        updateFilterBadge();
         renderTicketList();
       });
     } else {
@@ -218,7 +232,16 @@ function renderCounts() {
   });
 }
 
+async function loadSheetStatus() {
+  try {
+    const st = await apiFetch("/sheet/status");
+    sheetPending.textContent = `管理シート反映待ち ${st.pending}件`;
+    sheetPending.classList.toggle("hidden", st.pending === 0);
+  } catch (_) {}
+}
+
 async function loadMetrics() {
+  loadSheetStatus();
   try {
     const m = await apiFetch("/metrics/response-time");
     const fmtMin = (min) => (min == null ? "—" : formatDuration(min * 60000));
@@ -293,6 +316,7 @@ function renderTicketList() {
     const badge = deadlineBadge(t.deadline_status);
     if (badge) row1.appendChild(el("span", badge.className, badge.text));
     row1.appendChild(priorityChip(t));
+    if (t.awaiting_reply_since) row1.appendChild(el("span", "followup-chip", "追加連絡"));
     li.appendChild(row1);
     li.appendChild(el("div", "t-title", t.title));
     li.appendChild(el("div", "t-status", [t.status, t.category || t.suggested_category || "カテゴリ未判定", t.assigned_team || ""].filter(Boolean).join(" ・ ")));
@@ -346,6 +370,8 @@ async function selectTicket(ticketId) {
   ticketDetail.classList.remove("hidden");
   confirmDone.classList.add("hidden");
   draftInfo.classList.add("hidden");
+  judgeDetail.classList.add("hidden");
+  btnToggleJudge.textContent = "変更する";
   ticketList.querySelectorAll("li").forEach(li => li.classList.toggle("active", li.dataset.id === ticketId));
 
   let ticket = currentTicket();
@@ -376,6 +402,7 @@ function renderDetail(t) {
   detailStatus.textContent = t.status;
   detailDeadline.textContent = "";
   const badge = deadlineBadge(t.deadline_status);
+  if (t.awaiting_reply_since) detailDeadline.appendChild(el("span", "followup-chip", "追加連絡に未返信"));
   if (badge) {
     detailDeadline.appendChild(el("span", badge.className, badge.text));
     detailDeadline.appendChild(el("span", "detail-remain", ` 期限 ${formatJST(t.due_at)}（${remainingLabel(t)}）`));
@@ -403,6 +430,15 @@ function renderMail(t) {
   ].join("\n");
   mailAttach.textContent = t.has_attachment ? "📎 写真が添付されています" : "";
   mailAttach.classList.toggle("hidden", !t.has_attachment);
+  mailThread.textContent = "";
+  (t.customer_messages || []).forEach(m => {
+    const box = el("div", "mail-followup");
+    box.appendChild(el("div", "mail-followup-head", `お客様からの追加連絡　${formatJSTFull(m.received_at)}`));
+    box.appendChild(el("pre", "mail-body", m.body));
+    mailThread.appendChild(box);
+  });
+  followupText.value = "";
+  followupBox.open = false;
 }
 
 const JUDGE_FIELDS = [
@@ -448,6 +484,21 @@ function renderJudgeForm(t, suggestion) {
     }
   }
   jNotes.value = t.notes || "";
+  renderJudgeSummary();
+}
+
+function renderJudgeSummary() {
+  const v = (k) => judgeValue(k);
+  const parts = [
+    v("category") || "カテゴリ未判定",
+    v("priority") ? `緊急度 ${v("priority")}` : "緊急度 未判定",
+    v("handling_type") === HANDOFF ? `${v("assigned_team") || "専門部署"}へ引き継ぎ` : (v("handling_type") || "対応区分 未判定"),
+  ];
+  if (v("faq_id")) parts.push(v("faq_id"));
+  parts.push(v("status"));
+  judgeSummary.textContent = parts.join(" ／ ");
+  judgeSummary.classList.toggle("unsaved", Object.keys(judgeChanges()).length > 0);
+  judgeSummary.title = judgeSummary.classList.contains("unsaved") ? "候補が入っています（確定するまで保存されません）" : "";
 }
 
 function markChanged(select) {
@@ -457,7 +508,9 @@ function markChanged(select) {
 }
 
 async function onJudgeChange(key) {
+  renderJudgeSummary();
   if (["handling_type", "assigned_team", "priority", "category"].includes(key)) await prepareDrafts(false);
+  updateInternalVisibility();
   updateSummary();
 }
 
@@ -502,6 +555,10 @@ function orderTable(o) {
 
 function renderOrder(a) {
   orderBody.textContent = "";
+  const o = a.order || (a.order_candidates.length === 1 ? a.order_candidates[0] : null);
+  orderSummary.textContent = o
+    ? `注文情報　${o.order_number}　${o.shipping_status || ""}　配送予定日 ${o.delivery_date || "—"}${a.order ? "" : "（お名前が一致する注文）"}`
+    : "注文情報";
   if (a.order) {
     orderBody.appendChild(orderTable(a.order));
   } else if (a.order_candidates.length) {
@@ -590,7 +647,13 @@ async function prepareDrafts(initial) {
     } catch (_) {}
   }
   if (initial || memoUntouched) chkInternal.checked = handoff && !(t.internal_messages || []).length;
+  updateInternalVisibility();
   updateSummary();
+}
+
+function updateInternalVisibility() {
+  const show = chkInternal.checked || judgeValue("handling_type") === HANDOFF;
+  internalSection.classList.toggle("hidden", !show);
 }
 
 function judgeChanges() {
@@ -666,6 +729,7 @@ btnConfirmAll.addEventListener("click", async () => {
     renderJudgeForm(latest, null);
     chkCustomer.checked = false;
     chkInternal.checked = false;
+    updateInternalVisibility();
     confirmDone.textContent = "✓ " + done.join("／");
     confirmDone.classList.remove("hidden");
   } catch (e) {
@@ -730,12 +794,19 @@ btnToInternal.addEventListener("click", () => {
   memoText.value = `${memoText.value.trim()}\n\n■お客様への返信案（${replyType.value}）：\n${text}`.trim();
   if (!memoSubject.value && t) memoSubject.value = `【共有】${t.ticket_id} お客様への返信案`;
   chkInternal.checked = true;
+  updateInternalVisibility();
   updateSummary();
   memoText.scrollIntoView({ behavior: "smooth", block: "center" });
 });
 
 [replyText, memoText, memoSubject, jNotes].forEach(x => x.addEventListener("input", updateSummary));
-[chkCustomer, chkInternal, replyType].forEach(x => x.addEventListener("change", updateSummary));
+replyText.addEventListener("input", () => {
+  if (replyText.value.trim() && !chkCustomer.checked && replyText.value !== replyAuto.text) {
+    chkCustomer.checked = true;
+    updateSummary();
+  }
+});
+[chkCustomer, chkInternal, replyType].forEach(x => x.addEventListener("change", () => { updateInternalVisibility(); updateSummary(); }));
 internalTeam.addEventListener("change", async () => {
   const t = currentTicket();
   if (!t) return;
@@ -762,6 +833,7 @@ function renderLog(t) {
     items.push({ at: t.first_response_at, text: `お客様へ ${t.first_response_type || "返信"}` });
   }
   items.sort((a, b) => new Date(a.at) - new Date(b.at));
+  logSummary.textContent = `対応の記録（${items.length}件）`;
   if (!items.length) { responseLog.appendChild(el("li", "meta-text", "まだ対応の記録はありません")); return; }
   items.forEach(i => responseLog.appendChild(el("li", null, `${formatJST(i.at)}　${i.text}`)));
 }
@@ -843,11 +915,53 @@ formInquiry.addEventListener("submit", async e => {
   }
 });
 
+btnAddFollowup.addEventListener("click", async () => {
+  const t = currentTicket();
+  const body = followupText.value.trim();
+  if (!t || !body) return;
+  clearError();
+  btnAddFollowup.disabled = true;
+  try {
+    const updated = await apiFetch(`/tickets/${encodeURIComponent(t.ticket_id)}/customer-message`, {
+      method: "POST",
+      body: JSON.stringify({ body }),
+    });
+    upsertLoaded(updated);
+    renderDetail(updated);
+    renderJudgeForm(updated, currentAssist && currentAssist.suggestion);
+    resetComposers();
+    updateInternalVisibility();
+    updateSummary();
+    replyText.focus();
+  } catch (e) {
+    showError("追加連絡を保存できませんでした: " + e.message);
+  } finally {
+    btnAddFollowup.disabled = false;
+  }
+});
+
+btnToggleJudge.addEventListener("click", () => {
+  const open = judgeDetail.classList.toggle("hidden") === false;
+  btnToggleJudge.textContent = open ? "閉じる" : "変更する";
+});
+
+btnToggleFilter.addEventListener("click", () => {
+  filterPanel.classList.toggle("hidden");
+});
+
+function updateFilterBadge() {
+  const statuses = [...statusCheckboxes].filter(cb => cb.checked).map(cb => cb.value).join(",");
+  const n = [filterCategory.value, filterPriority.value, filterTeam.value].filter(Boolean).length
+    + (statuses === "未対応,対応中" ? 0 : 1) + (sortSelect.value === "deadline" ? 0 : 1);
+  btnToggleFilter.textContent = n ? `絞り込み（${n}）` : "絞り込み";
+  btnToggleFilter.classList.toggle("active", n > 0);
+}
+
 btnOpenCreated.addEventListener("click", () => { if (lastCreatedId) selectTicket(lastCreatedId); });
 
-[filterCategory, filterPriority, filterTeam, sortSelect].forEach(s => s.addEventListener("change", renderTicketList));
+[filterCategory, filterPriority, filterTeam, sortSelect].forEach(x => x.addEventListener("change", () => { updateFilterBadge(); renderTicketList(); }));
 filterInput.addEventListener("input", renderTicketList);
-statusCheckboxes.forEach(cb => cb.addEventListener("change", renderTicketList));
+statusCheckboxes.forEach(cb => cb.addEventListener("change", () => { updateFilterBadge(); renderTicketList(); }));
 btnLoadMore.addEventListener("click", () => loadTickets(false));
 
 setInterval(() => {
@@ -858,6 +972,7 @@ setInterval(() => {
     t.deadline_status = left < 0 ? "overdue" : left <= 2 * 3600 * 1000 ? "warning" : "ok";
   });
   if (loadedTickets.length) { renderCounts(); renderTicketList(); }
+  loadSheetStatus();
 }, 60000);
 
 async function initialize() {

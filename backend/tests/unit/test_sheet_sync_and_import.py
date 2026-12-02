@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import openpyxl
+import pytest
 from helpdesk.adapters.sheet_excel import DUE_HEADER, FIRST_RESPONSE_HEADER, ExcelSheetExporter
 from helpdesk.domain.models import Ticket
 
@@ -112,3 +113,78 @@ def test_parse_orders_html() -> None:
     assert orders[0]["delivery_date"] == "2026-11-24"
     assert orders[0]["history"] == ["11/02 注文受付", "11/04 出荷"]
     assert "tel" not in orders[0] and "price" not in orders[0]
+
+
+def _row(path: Path, ticket_id: str) -> dict[str, object]:
+    ws = openpyxl.load_workbook(path).worksheets[0]
+    header = {c.value: c.column for c in ws[4] if c.value}
+    for r in range(5, ws.max_row + 1):
+        if ws.cell(r, header["受付番号"]).value == ticket_id:
+            return {h: ws.cell(r, col).value for h, col in header.items()} | {"_row": r}
+    raise AssertionError(ticket_id)
+
+
+def test_human_edits_in_excel_are_kept(tmp_path: Path) -> None:
+    ex = _exporter(tmp_path)
+    t1 = _ticket(1)
+    ex.upsert_ticket(t1)
+    wb = openpyxl.load_workbook(tmp_path / "out.xlsx")
+    ws = wb.worksheets[0]
+    header = {c.value: c.column for c in ws[4] if c.value}
+    ws.cell(5, header["ステータス"]).value = "完了"
+    ws.cell(5, header["備考"]).value = "配送センターで対応済み"
+    wb.save(tmp_path / "out.xlsx")
+
+    t2 = t1.model_copy(update={"status": "対応中", "category": "配送関連", "priority": "高", "version": 2})
+    ex.upsert_ticket(t2, previous=t1)
+    row = _row(tmp_path / "out.xlsx", "Q1201-01")
+    assert row["ステータス"] == "完了"
+    assert row["備考"] == "配送センターで対応済み"
+    assert row["カテゴリ"] == "配送関連"
+    assert row["緊急度"] == "高"
+
+
+def test_app_updates_cells_nobody_touched(tmp_path: Path) -> None:
+    ex = _exporter(tmp_path)
+    t1 = _ticket(1)
+    ex.upsert_ticket(t1)
+    t2 = t1.model_copy(update={"status": "対応中", "version": 2})
+    ex.upsert_ticket(t2, previous=t1)
+    assert _row(tmp_path / "out.xlsx", "Q1201-01")["ステータス"] == "対応中"
+
+
+def test_new_rows_are_appended_after_last_row(tmp_path: Path) -> None:
+    ex = _exporter(tmp_path)
+    ex.upsert_ticket(_ticket(1))
+    ex.upsert_ticket(_ticket(2))
+    wb = openpyxl.load_workbook(tmp_path / "out.xlsx")
+    ws = wb.worksheets[0]
+    header = {c.value: c.column for c in ws[4] if c.value}
+    ws.cell(5, header["受付番号"]).value = None
+    wb.save(tmp_path / "out.xlsx")
+    ex.upsert_ticket(_ticket(3))
+    assert _row(tmp_path / "out.xlsx", "Q1201-03")["_row"] == 7
+
+
+def test_locked_file_is_queued_and_flushed_later(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ex = _exporter(tmp_path)
+    ex.upsert_ticket(_ticket(1))
+    real_save = ex._save_atomic
+
+    def locked(wb: object) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(ex, "_save_atomic", locked)
+    assert ex.upsert_ticket(_ticket(2)) is False
+    assert ex.pending_count == 1
+    assert (tmp_path / "out.xlsx.pending.json").exists()
+
+    reloaded = _exporter(tmp_path)
+    assert reloaded.pending_count == 1
+
+    monkeypatch.setattr(ex, "_save_atomic", real_save)
+    tickets = {"Q1201-02": _ticket(2)}
+    assert ex.flush_pending(tickets.get) == 1
+    assert ex.pending_count == 0
+    assert not (tmp_path / "out.xlsx.pending.json").exists()
+    assert _row(tmp_path / "out.xlsx", "Q1201-02")["受付番号"] == "Q1201-02"

@@ -205,3 +205,42 @@ def test_drafts_accept_unsaved_judgement(client: TestClient) -> None:
     assert memo["to_team"] == "修理・アフターサービス担当"
     assert memo["subject"].startswith("【至急】")
     assert client.get(f"/api/v1/tickets/{tid}").json()["priority"] is None
+
+
+def test_sheet_status_reports_pending(client: TestClient) -> None:
+    _create(client)
+    res = client.get("/api/v1/sheet/status")
+    assert res.status_code == 200
+    assert res.json()["pending"] == 0
+
+
+def test_customer_followup_reopens_and_restarts_deadline(client: TestClient) -> None:
+    t = _create(client)
+    tid = str(t["ticket_id"])
+    client.post(f"/api/v1/tickets/{tid}/reply", json={"body": "回答です", "response_type": "回答"})
+    first = client.get(f"/api/v1/tickets/{tid}").json()
+    assert first["deadline_status"] == "responded"
+    assert first["awaiting_reply_since"] is None
+
+    res = client.post(f"/api/v1/tickets/{tid}/customer-message", json={"body": "写真を送ります。まだ直っていません。"})
+    assert res.status_code == 201, res.text
+    after = res.json()
+    assert after["status"] == "未対応"
+    assert after["awaiting_reply_since"] is not None
+    assert after["deadline_status"] in ("ok", "warning")
+    assert after["customer_messages"][0]["body"].startswith("写真を送ります")
+    assert after["first_response_at"] == first["first_response_at"]
+
+    again = client.post(f"/api/v1/tickets/{tid}/reply", json={"body": "確認しました", "response_type": "回答"}).json()
+    assert again["first_response_recorded"] is False
+    assert again["ticket"]["awaiting_reply_since"] is None
+    assert again["ticket"]["deadline_status"] == "responded"
+
+
+def test_customer_followup_rejects_future_time(client: TestClient) -> None:
+    t = _create(client)
+    res = client.post(
+        f"/api/v1/tickets/{t['ticket_id']}/customer-message",
+        json={"body": "x", "received_at": "2099-01-01T00:00:00Z"},
+    )
+    assert res.status_code == 422

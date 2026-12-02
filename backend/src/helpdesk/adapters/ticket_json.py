@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from helpdesk.domain.errors import ConflictError, NotFoundError
 from helpdesk.domain.models import (
+    CustomerMessage,
     InternalMessage,
     ResponseRecord,
     Ticket,
@@ -235,6 +236,20 @@ class JsonTicketRepository:
             if ticket.status == "未対応":
                 update["status"] = "対応中"
             updated = ticket.model_copy(update=update)
+            self._tickets[ticket_id] = updated
+            self._save_atomic()
+            return updated
+
+    def add_customer_message(self, ticket_id: str, message: CustomerMessage) -> Ticket:
+        with self._lock:
+            ticket = self._tickets.get(ticket_id)
+            if ticket is None:
+                raise NotFoundError(ticket_id)
+            updated = ticket.model_copy(update={
+                "customer_messages": [*ticket.customer_messages, message],
+                "status": "未対応",
+                "version": ticket.version + 1,
+            })
             self._tickets[ticket_id] = updated
             self._save_atomic()
             return updated

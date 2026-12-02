@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Protocol
 
 from helpdesk.domain.models import Ticket
@@ -12,7 +13,7 @@ class SheetExporter(Protocol):
         """
         ...
 
-    def upsert_ticket(self, ticket: Ticket) -> bool:
+    def upsert_ticket(self, ticket: Ticket, previous: Ticket | None = None) -> bool:
         ...
 
     def rebuild(self, tickets: list[Ticket]) -> bool:
@@ -20,4 +21,11 @@ class SheetExporter(Protocol):
         ...
 
     def to_bytes(self, tickets: list[Ticket]) -> bytes:
+        ...
+
+    def flush_pending(self, load: Callable[[str], Ticket | None]) -> int:
+        ...
+
+    @property
+    def pending_count(self) -> int:
         ...

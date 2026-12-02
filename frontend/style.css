@@ -267,6 +267,32 @@ button:disabled { opacity: .55; cursor: default; }
 .ticket-list li.lane-ok { border-left-color: #10b981; }
 .ticket-list li.active { border-left-color: #3b82f6; }
 
+.filter-toggle { white-space: nowrap; }
+.filter-toggle.active { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+.filter-panel { border-bottom: 1px solid #e5e7eb; }
+.filter-panel .filter-grid { border-bottom: none; }
+.pagination-row .metrics-bar { background: none; border: none; padding: 4px 0 0; }
+.judge-line { display: flex; align-items: center; gap: 10px; }
+.judge-label { font-weight: 700; font-size: 14px; }
+.judge-summary { flex: 1; font-size: 13px; }
+.judge-summary.unsaved { color: #5b21b6; }
+.judge-line + #judgeDetail { margin-top: 10px; }
+.fold > .card-summary { list-style: none; }
+.fold > .card-summary::-webkit-details-marker { display: none; }
+.fold > .card-summary::before { content: "▸ "; color: #6b7280; }
+.fold[open] > .card-summary::before { content: "▾ "; }
+.fold .card-summary { font-weight: 600; font-size: 13px; }
+.more-tools { margin-top: 6px; }
+.more-tools > summary { cursor: pointer; font-size: 12px; color: #6b7280; }
+.notice-box ul { margin: 0 0 0 18px; }
+
+.mail-followup { border-top: 1px dashed #e5e7eb; }
+.mail-followup-head { padding: 8px 16px 0; font-size: 12px; font-weight: 700; color: #b45309; }
+.followup-box { padding: 6px 16px 10px; border-top: 1px solid #f0f0f0; }
+.followup-box > summary { cursor: pointer; font-size: 12px; color: #6b7280; }
+.followup-box textarea { margin-top: 6px; }
+.followup-chip { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #ffedd5; color: #9a3412; margin-right: 4px; }
+
 @media (max-width: 1100px) {
   .judge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .meta-grid { grid-template-columns: max-content 1fr; }
@@ -467,4 +493,11 @@ button:disabled { opacity: .55; cursor: default; }
   .confirm-bar { background: #1a2540; border-color: #3b5998; }
   .confirm-summary { color: #93c5fd; }
 
+  .filter-panel { border-bottom-color: #2d3139; }
+  .filter-toggle.active { background: #1a2540; border-color: #3b5998; color: #93c5fd; }
+  .judge-summary.unsaved { color: #c4b5fd; }
+
+  .mail-followup { border-top-color: #2d3139; }
+  .followup-box { border-top-color: #2d3139; }
+  .followup-chip { background: #3b2a0a; color: #fdba74; }
 } /* end @media (prefers-color-scheme: dark) */
