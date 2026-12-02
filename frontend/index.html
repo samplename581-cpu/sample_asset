@@ -14,11 +14,34 @@
       <a href="/faq.html" class="btn-secondary btn-link">🔍 FAQ 検索</a>
       <a id="btnDownloadSheet" href="/api/v1/sheet/download" class="btn-secondary btn-link"
          title="アプリの内容をすべて書いた管理シートをダウンロードします（Excel を開いたままでも使えます）">📥 管理シート（Excel）</a>
+      <button type="button" class="help" data-help="sheet" aria-label="説明: 管理シート">i</button>
       <span id="sheetPending" class="badge badge-mock hidden" title="管理シートが Excel で開かれているため、閉じると自動で反映されます"></span>
       <button id="btnNewInquiry" class="btn-secondary">＋ 新規問い合わせ</button>
       <span id="providerBadge" class="badge badge-other">接続先を確認中…</span>
+      <button id="settingsBtn" type="button" class="iconBtn" title="設定" aria-label="設定">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+        </svg>
+      </button>
     </span>
   </header>
+  <div id="helpPop" role="dialog" hidden></div>
+  <dialog id="settingsDlg">
+    <div class="dlgHead"><h3>設定</h3><button id="settingsClose" type="button" class="btn-secondary btn-small">閉じる</button></div>
+    <div class="setSec">
+      <h4>使い方のサポート</h4>
+      <label class="switch"><input type="checkbox" id="supportToggle"><span class="knob"></span> 各機能の横に説明（i）を表示する</label>
+      <div id="supportGuide" class="support-guide">
+        <p class="hint">「i」を押すと、その機能の説明が出ます。もう一度押すか、ほかの場所を押すと閉じます。</p>
+        <ol>
+          <li>左の一覧から問い合わせを選びます（期限が近い順に並んでいます）。</li>
+          <li>受信メールを読み、入っている判定と返信の下書きを確認します。</li>
+          <li>必要なところだけ直して「確認して確定」を押します。</li>
+        </ol>
+      </div>
+    </div>
+  </dialog>
 
   <div class="layout">
     <aside class="pane-left">
@@ -26,6 +49,7 @@
       <div class="filter-row">
         <input id="filterKeyword" type="text" placeholder="検索（受付番号・お名前・内容など）" />
         <button id="btnToggleFilter" type="button" class="filter-toggle">絞り込み</button>
+        <button type="button" class="help" data-help="list" aria-label="説明: 一覧と絞り込み">i</button>
       </div>
       <div id="filterPanel" class="filter-panel hidden">
         <div class="status-filter-row">
@@ -140,13 +164,14 @@
         </div>
 
         <details id="orderSection" class="card fold hidden">
-          <summary id="orderSummary" class="card-summary">注文情報</summary>
+          <summary class="card-summary"><span id="orderSummary">注文情報</span></summary>
           <div id="orderBody"></div>
         </details>
 
         <section class="card">
           <div class="judge-line">
             <span class="judge-label">判定</span>
+            <button type="button" class="help" data-help="judge" aria-label="説明: 判定">i</button>
             <span id="judgeSummary" class="judge-summary"></span>
             <button id="btnToggleJudge" type="button" class="btn-link-plain">変更する</button>
           </div>
@@ -169,7 +194,7 @@
 
         <section class="card">
           <div class="card-title-row">
-            <label class="send-check"><input type="checkbox" id="chkCustomer" /> お客様へ返信する</label>
+            <label class="send-check"><input type="checkbox" id="chkCustomer" /> お客様へ返信する <button type="button" class="help" data-help="reply" aria-label="説明: お客様への返信">i</button></label>
             <select id="replyType" aria-label="返信の種類">
               <option value="回答">回答</option>
               <option value="一次返信">一次返信</option>
@@ -194,7 +219,7 @@
 
         <section id="internalSection" class="card hidden">
           <div class="card-title-row">
-            <label class="send-check"><input type="checkbox" id="chkInternal" /> 専門部署へ連絡する</label>
+            <label class="send-check"><input type="checkbox" id="chkInternal" /> 専門部署へ連絡する <button type="button" class="help" data-help="internal" aria-label="説明: 専門部署への連絡">i</button></label>
             <select id="internalTeam" aria-label="連絡先"></select>
           </div>
           <input id="handoffMemoSubject" type="text" class="memo-subject" aria-label="件名" />
@@ -203,12 +228,13 @@
 
         <div class="confirm-bar">
           <span id="confirmSummary" class="confirm-summary"></span>
+          <button type="button" class="help" data-help="confirm" aria-label="説明: 確認して確定">i</button>
           <button id="btnConfirmAll" class="btn-primary">確認して確定</button>
         </div>
         <div id="confirmDone" class="hidden done-box" aria-live="polite"></div>
 
         <details class="card fold">
-          <summary id="logSummary" class="card-summary">対応の記録</summary>
+          <summary class="card-summary"><span id="logSummary">対応の記録</span></summary>
           <ul id="responseLog" class="response-log"></ul>
         </details>
       </div>

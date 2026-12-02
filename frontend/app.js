@@ -975,6 +975,94 @@ setInterval(() => {
   loadSheetStatus();
 }, 60000);
 
+const HELP = {
+  list: ["一覧と絞り込み",
+    "問い合わせは、返信の期限が近い順に並んでいます。期限は、受付の時刻と緊急度（内容）から決まります。\n" +
+    "左端の色は、赤が期限超過、黄が期限間近（残り2時間）、緑が期限内です。「候補 高」は、まだ判定していない件に出す緊急度の候補です。\n" +
+    "上の件数の「未対応」「対応中」を押すと、その件だけになります。「絞り込み」では、カテゴリ・緊急度・担当と並び順を変えられます。"],
+  sheet: ["管理シート（Excel）",
+    "新しい問い合わせは、管理シートの最終行に自動で追記されます。アプリで確定した判定も、空いているセルに入ります。Excel で書き換えた値は上書きしません。\n" +
+    "Excel で開いている間は書き込めないので「反映待ち」になり、閉じると自動で反映されます。\n" +
+    "このボタンからは、いまの内容をすべて書いた管理シートをダウンロードできます。"],
+  judge: ["判定",
+    "カテゴリ・緊急度・対応区分・担当などの候補が入っています。候補は、過去4か月の管理シートで内容が似ている問い合わせの判定と、分類基準表、注文情報（配送状況・配送予定日）から出しています。\n" +
+    "紫の文字は、まだ保存されていない候補です。直したいときは「変更する」を押してください。理由と過去の似た問い合わせも見られます。"],
+  reply: ["お客様への返信",
+    "返信の下書きが入っています。専門部署へ引き継ぐ件は「担当部署から○日までにご連絡します」という一次返信、FAQ で答えられる件は FAQ の回答文です。\n" +
+    "上の FAQ の札を押すと、その FAQ の文面に入れ替わります。「その他」からは AI の回答案も作れます。文面は自由に直せます。チェックを外すと返信しません。\n" +
+    "お客様から2通目以降のメールが届いたら、受信メールの下の「追加連絡を貼り付ける」に本文を貼ってください。"],
+  internal: ["専門部署への連絡",
+    "配送センターや修理の担当へ送る引き継ぎの文面です。緊急度・期限・注文情報・お客様への連絡状況が入っています。\n" +
+    "専門部署へ引き継ぐ件のときに表示されます。連絡した記録は、管理シートの「専門部署へ連絡」の列にも残ります。"],
+  confirm: ["確認して確定",
+    "ここに書かれていること（判定の保存・お客様への返信・専門部署への連絡）を、まとめて行います。押す前に、上の内容を確認してください。\n" +
+    "お客様への最初の返信の時刻は自動で記録され、左下の「初回返信まで」の集計に入ります。AI が自動で送ることはありません。"],
+};
+
+const SUPPORT_KEY = "helpdesk.support";
+const settingsBtn = document.getElementById("settingsBtn");
+const settingsDlg = document.getElementById("settingsDlg");
+const settingsClose = document.getElementById("settingsClose");
+const supportToggle = document.getElementById("supportToggle");
+const supportGuide = document.getElementById("supportGuide");
+const helpPop = document.getElementById("helpPop");
+
+function applySupport(on) {
+  document.body.classList.toggle("support-on", on);
+  supportToggle.checked = on;
+  supportGuide.hidden = !on;
+  if (!on) hideHelp();
+}
+
+function showHelp(btn) {
+  const open = document.querySelector('[data-help][aria-expanded="true"]');
+  if (open) open.setAttribute("aria-expanded", "false");
+  if (open === btn) { helpPop.hidden = true; return; }
+  const entry = HELP[btn.dataset.help];
+  if (!entry) return;
+  const [title, body] = entry;
+  helpPop.textContent = "";
+  helpPop.appendChild(el("b", null, title));
+  body.split("\n").forEach(para => helpPop.appendChild(el("p", null, para)));
+  helpPop.hidden = false;
+  btn.setAttribute("aria-expanded", "true");
+  placeNear(helpPop, btn);
+}
+
+function hideHelp() {
+  helpPop.hidden = true;
+  document.querySelector('[data-help][aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
+}
+
+function placeNear(pop, btn) {
+  const r = btn.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  const h = pop.offsetHeight;
+  let left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+  let top = r.bottom + 6;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+document.addEventListener("click", e => {
+  const btn = e.target.closest("[data-help]");
+  if (btn) { e.preventDefault(); e.stopPropagation(); showHelp(btn); return; }
+  if (!e.target.closest("#helpPop")) hideHelp();
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") hideHelp(); });
+window.addEventListener("resize", hideHelp);
+document.getElementById("detailPane").addEventListener("scroll", hideHelp);
+
+settingsBtn.addEventListener("click", () => settingsDlg.showModal());
+settingsClose.addEventListener("click", () => settingsDlg.close());
+settingsDlg.addEventListener("click", e => { if (e.target === settingsDlg) settingsDlg.close(); });
+supportToggle.addEventListener("change", () => {
+  localStorage.setItem(SUPPORT_KEY, supportToggle.checked ? "on" : "off");
+  applySupport(supportToggle.checked);
+});
+applySupport(localStorage.getItem(SUPPORT_KEY) !== "off");
+
 async function initialize() {
   loadProvider();
   await loadMasters();
