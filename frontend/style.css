@@ -171,6 +171,7 @@ button:disabled { opacity: .55; cursor: default; }
               border: 1px solid #e5e7eb; border-radius: 6px; background: #f9fafb; color: inherit; }
 .count-tile:disabled { opacity: 1; cursor: default; }
 .count-tile:not(:disabled):hover { background: #eff6ff; border-color: #93c5fd; }
+.count-tile.active { background: #dbeafe; border-color: #3b82f6; box-shadow: inset 0 0 0 1px #3b82f6; }
 .tile-value { font-size: 18px; font-weight: 700; line-height: 1.2; }
 .tile-label { font-size: 10px; color: #6b7280; }
 .tile-danger .tile-value { color: #b91c1c; }
@@ -499,6 +500,7 @@ dialog#settingsDlg::backdrop { background: rgba(0,0,0,.25); }
 
   .count-tile, .card, .faq-card { background: #1c1f26; border-color: #2d3139; }
   .count-tile:not(:disabled):hover { background: #1a2540; }
+  .count-tile.active { background: #1a2540; border-color: #3b82f6; }
   .tile-label, .h-note, .app-sub, .meta-grid dt, .composer-source, .faq-share { color: #9ca3af; }
   .meta-grid dd, .response-log, .faq-answer, .detail-remain { color: #d1d5db; }
   .filter-grid, .count-tiles { border-bottom-color: #2d3139; }

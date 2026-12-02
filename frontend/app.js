@@ -203,31 +203,39 @@ async function loadMasters() {
   renderInquiryTypes(types);
 }
 
+let quickFilter = null;
+
+const QUICK_FILTERS = {
+  未対応: t => t.status === "未対応",
+  対応中: t => t.status === "対応中",
+  期限超過: t => t.status !== "完了" && t.deadline_status === "overdue",
+  期限間近: t => t.status !== "完了" && t.deadline_status === "warning",
+  本日受付: t => isTodayJST(t.created_at),
+};
+
 function renderCounts() {
   countTiles.textContent = "";
-  const open = loadedTickets.filter(t => t.status !== "完了");
   const tiles = [
-    { label: "未対応", value: loadedTickets.filter(t => t.status === "未対応").length, status: "未対応" },
-    { label: "対応中", value: loadedTickets.filter(t => t.status === "対応中").length, status: "対応中" },
-    { label: "期限超過", value: open.filter(t => t.deadline_status === "overdue").length, cls: "tile-danger" },
-    { label: "期限間近", value: open.filter(t => t.deadline_status === "warning").length, cls: "tile-warn" },
-    { label: "本日受付", value: loadedTickets.filter(t => isTodayJST(t.created_at)).length },
+    { label: "未対応" },
+    { label: "対応中" },
+    { label: "期限超過", cls: "tile-danger" },
+    { label: "期限間近", cls: "tile-warn" },
+    { label: "本日受付" },
   ];
   tiles.forEach(tile => {
-    const b = el("button", "count-tile " + (tile.cls || ""));
+    const value = loadedTickets.filter(QUICK_FILTERS[tile.label]).length;
+    const active = quickFilter === tile.label;
+    const b = el("button", "count-tile " + (tile.cls || "") + (active ? " active" : ""));
     b.type = "button";
-    b.appendChild(el("span", "tile-value", String(tile.value)));
+    b.setAttribute("aria-pressed", active ? "true" : "false");
+    b.title = active ? "もう一度押すと元に戻します" : `${tile.label}の件だけを表示`;
+    b.appendChild(el("span", "tile-value", String(value)));
     b.appendChild(el("span", "tile-label", tile.label));
-    if (tile.status) {
-      b.title = `${tile.label}だけを表示`;
-      b.addEventListener("click", () => {
-        statusCheckboxes.forEach(cb => { cb.checked = cb.value === tile.status; });
-        updateFilterBadge();
-        renderTicketList();
-      });
-    } else {
-      b.disabled = true;
-    }
+    b.addEventListener("click", () => {
+      quickFilter = active ? null : tile.label;
+      renderCounts();
+      renderTicketList();
+    });
     countTiles.appendChild(b);
   });
 }
@@ -258,8 +266,12 @@ async function loadMetrics() {
 function effectivePriority(t) { return t.priority || t.suggested_priority || null; }
 
 function ticketMatchesFilter(t) {
-  const statuses = new Set([...statusCheckboxes].filter(cb => cb.checked).map(cb => cb.value));
-  if (statuses.size > 0 && !statuses.has(t.status)) return false;
+  if (quickFilter) {
+    if (!QUICK_FILTERS[quickFilter](t)) return false;
+  } else {
+    const statuses = new Set([...statusCheckboxes].filter(cb => cb.checked).map(cb => cb.value));
+    if (statuses.size > 0 && !statuses.has(t.status)) return false;
+  }
   if (filterCategory.value && (t.category || t.suggested_category) !== filterCategory.value) return false;
   if (filterPriority.value) {
     const p = effectivePriority(t) || "未判定";
@@ -961,7 +973,7 @@ btnOpenCreated.addEventListener("click", () => { if (lastCreatedId) selectTicket
 
 [filterCategory, filterPriority, filterTeam, sortSelect].forEach(x => x.addEventListener("change", () => { updateFilterBadge(); renderTicketList(); }));
 filterInput.addEventListener("input", renderTicketList);
-statusCheckboxes.forEach(cb => cb.addEventListener("change", () => { updateFilterBadge(); renderTicketList(); }));
+statusCheckboxes.forEach(cb => cb.addEventListener("change", () => { quickFilter = null; renderCounts(); updateFilterBadge(); renderTicketList(); }));
 btnLoadMore.addEventListener("click", () => loadTickets(false));
 
 setInterval(() => {
