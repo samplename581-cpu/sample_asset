@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from helpdesk.domain.errors import ConflictError, NotFoundError
 from helpdesk.domain.models import (
+    InternalMessage,
     ResponseRecord,
     Ticket,
     TicketCreate,
@@ -125,10 +126,6 @@ class JsonTicketRepository:
         return self._tickets[ticket_id]
 
     def _generate_next_ticket_id(self, created_at: datetime) -> str:
-        """お客様の管理シートと同じ「Q + 受付月日 + 連番」（例: Q1201-03）で採番する。
-
-        連番は受付日（日本時間）ごとに 01 から振る。100 件を超えた日は 3 桁になる。
-        """
         prefix = "Q" + created_at.astimezone(_JST).strftime("%m%d") + "-"
         max_num = 0
         for tid in self._tickets.keys():
@@ -209,11 +206,6 @@ class JsonTicketRepository:
             return updated
 
     def record_response(self, ticket_id: str, record: ResponseRecord) -> tuple[Ticket, bool]:
-        """返信を記録する。初回返信が未記録なら、あわせて初回返信として記録する。
-
-        Returns:
-            (更新後の Ticket, 初回返信として記録したか)
-        """
         with self._lock:
             ticket = self._tickets.get(ticket_id)
             if ticket is None:
@@ -231,7 +223,22 @@ class JsonTicketRepository:
             self._save_atomic()
             return updated, first
 
+    def record_internal_message(self, ticket_id: str, message: InternalMessage) -> Ticket:
+        with self._lock:
+            ticket = self._tickets.get(ticket_id)
+            if ticket is None:
+                raise NotFoundError(ticket_id)
+            update: dict[str, object] = {
+                "internal_messages": [*ticket.internal_messages, message],
+                "version": ticket.version + 1,
+            }
+            if ticket.status == "未対応":
+                update["status"] = "対応中"
+            updated = ticket.model_copy(update=update)
+            self._tickets[ticket_id] = updated
+            self._save_atomic()
+            return updated
+
     def all_tickets(self) -> list[Ticket]:
-        """全件（受付の古い順）。Excel 出力と集計に使う。"""
         with self._lock:
             return sorted(self._tickets.values(), key=lambda t: (t.created_at, t.ticket_id))

@@ -1,9 +1,3 @@
-"""判定の補助サービス。過去事例・注文情報・FAQ をまとめて、担当者に「案」として渡す。
-
-LLM を使わないので、Mock でも watsonx でも同じ結果になる。
-ログには ticket_id と件数だけを出し、お客様名・内容は出さない（ゲート G2）。
-"""
-
 from __future__ import annotations
 
 import json
@@ -44,8 +38,6 @@ def _name_key(name: str | None) -> str:
 
 
 class OrderBook:
-    """注文管理システム（研修用サンプル）の照会。"""
-
     def __init__(self, orders: list[dict[str, Any]]) -> None:
         self._by_number = {str(o["order_number"]): o for o in orders if o.get("order_number")}
         self._orders = orders
@@ -86,7 +78,6 @@ def load_case_index(path: Path) -> CaseIndex:
 
 
 def load_category_rules(masters_path: Path) -> list[CategoryRule]:
-    """masters.json（分類基準表から生成）のカテゴリと「見分けるキーワード」を読む。"""
     try:
         data = json.loads(masters_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -99,7 +90,6 @@ def load_category_rules(masters_path: Path) -> list[CategoryRule]:
 
 
 def render_reply(ticket: Ticket, body: str, signature: str) -> str:
-    """回答文にあいさつと署名を付ける。送信はしない（下書き）。"""
     return (
         f"{ticket.customer_name} 様\n\n"
         "お問い合わせいただき、ありがとうございます。\n"
@@ -124,19 +114,32 @@ class AssistService:
         category_rules: list[CategoryRule] | None = None,
     ) -> None:
         self._category_rules = category_rules or []
+        self._quick_cache: dict[tuple[object, ...], tuple[str | None, str | None]] = {}
         self._cases = case_index
         self._orders = order_book
         self._faqs = {str(d.get("faq_id")): d for d in faq_documents if d.get("faq_id")}
         self._signature = signature
 
+    def quick_suggest(self, ticket: Ticket) -> tuple[str | None, str | None]:
+        key = (ticket.description, ticket.order_number, ticket.created_at.date())
+        cached = self._quick_cache.get(key)
+        if cached is None:
+            votes = self.analyze(ticket).votes
+            cached = (
+                votes["category"].value if "category" in votes else None,
+                votes["priority"].value if "priority" in votes else None,
+            )
+            if len(self._quick_cache) > 5000:
+                self._quick_cache.clear()
+            self._quick_cache[key] = cached
+        return cached
+
     def analyze(self, ticket: Ticket) -> AssistResult:
-        """提案と根拠を計算する（API と精度評価の両方から使う）。"""
         hits = self._cases.search(ticket.description)
         votes = vote(hits)
         order = self._orders.get(ticket.order_number)
         candidates = [] if ticket.order_number else self._orders.find_by_name(ticket.customer_name)
         received_on = ticket.created_at.astimezone(_JST).date()
-        # 注文番号が未記入でも、お名前が一致する注文が 1 件だけなら、その注文の状況で判断を補う
         rule_order = order if order is not None else (candidates[0] if len(candidates) == 1 else None)
         rule_notes = apply_rules(
             votes,
@@ -207,7 +210,6 @@ class AssistService:
         )
 
     def _faq_candidates(self, ticket: Ticket, result: AssistResult) -> list[FaqCandidate]:
-        """似た前例で使われた FAQ を、使われた割合の高い順に最大3件返す。"""
         shares: dict[str, float] = {}
         total = 0.0
         for hit in result.hits:
@@ -218,7 +220,6 @@ class AssistService:
                 if faq_id:
                     shares[faq_id] = shares.get(faq_id, 0.0) + weight * n / n_total
             total += weight
-        # 似た前例のうち 2 割未満でしか使われていない FAQ は出さない（色違いに傷の FAQ が出るのを防ぐ）
         ranked = [kv for kv in sorted(shares.items(), key=lambda kv: -kv[1]) if total and kv[1] / total >= 0.2][:3]
         out: list[FaqCandidate] = []
         for faq_id, score in ranked:

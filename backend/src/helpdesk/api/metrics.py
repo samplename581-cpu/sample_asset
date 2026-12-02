@@ -40,14 +40,12 @@ def _compute_metrics(tickets: list[Ticket], now: datetime, settings: Settings) -
             if rtype is not None and rtype in by_type:
                 by_type[rtype].append(frt_min)
         elif ticket.status != "完了":
-            # 未返信で期限超過（完了済みは数えない）
             due_at = compute_due_at(ticket.created_at, ticket.priority, settings)
             if now > due_at:
                 overdue_open += 1
 
     responded = len(frt_minutes_list)
 
-    # 人の修正率: アプリから送った返信のうち、下書きを書き換えてから送った割合
     judged = [r.edited for t in tickets for r in t.responses if r.edited is not None]
     edited_rate = sum(1 for e in judged if e) / len(judged) if judged else None
 

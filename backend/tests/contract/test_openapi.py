@@ -28,7 +28,6 @@ def test_openapi_yaml_is_valid() -> None:
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """本物の data/runtime を汚さないよう、runtime と Excel 出力先を一時ディレクトリにする。"""
     import shutil
 
     from helpdesk.config import get_settings

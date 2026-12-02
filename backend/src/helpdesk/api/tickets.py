@@ -12,6 +12,9 @@ from helpdesk.domain.models import (
     FirstResponseCreate,
     HandoffDraftResponse,
     HandoffMemoResponse,
+    InternalMessage,
+    InternalMessageRequest,
+    InternalMessageResponse,
     ReplyRequest,
     ReplyResponse,
     ResponseRecord,
@@ -41,20 +44,27 @@ def get_ticket_service(request: Request) -> TicketService:
     return TicketService(repo)
 
 
-def _to_ticket_response(ticket: Ticket, settings: Settings) -> TicketResponse:
+def _to_ticket_response(ticket: Ticket, settings: Settings, request: Request | None = None) -> TicketResponse:
     now = datetime.now(UTC)
-    due = compute_due_at(ticket.created_at, ticket.priority, settings)
+    suggested_category = suggested_priority = None
+    assist_service = getattr(request.app.state, "assist_service", None) if request is not None else None
+    if assist_service is not None and (ticket.category is None or ticket.priority is None):
+        suggested_category, suggested_priority = assist_service.quick_suggest(ticket)
+    effective_priority = ticket.priority or suggested_priority
+    due = compute_due_at(ticket.created_at, effective_priority, settings)
     ds = deadline_status(due, ticket.first_response_at, now, settings)
     if ds in ("ok", "warning", "overdue") and ticket.status == "完了":
-        ds = "closed"  # 返信の記録はないが完了済み（導入前のデータなど）。期限の警告は出さない
-    return TicketResponse(**ticket.model_dump(), due_at=due, deadline_status=ds)
+        ds = "closed"
+    return TicketResponse(
+        **ticket.model_dump(),
+        due_at=due,
+        deadline_status=ds,
+        suggested_category=suggested_category if ticket.category is None else None,
+        suggested_priority=suggested_priority if ticket.priority is None else None,
+    )
 
 
 def sync_sheet(request: Request, ticket: Ticket) -> None:
-    """管理シート（Excel）へ反映する。失敗してもチケットの保存は取り消さない。
-
-    失敗したときは「Excel を再出力」（POST /sheet/rebuild）で追いつける。
-    """
     exporter = getattr(request.app.state, "sheet_exporter", None)
     if exporter is None:
         return
@@ -87,7 +97,7 @@ def list_tickets(
         cursor=cursor,
     )
     return TicketResponsePage(
-        items=[_to_ticket_response(t, settings) for t in page.items],
+        items=[_to_ticket_response(t, settings, request) for t in page.items],
         next_cursor=page.next_cursor,
     )
 
@@ -110,7 +120,7 @@ def create_ticket(
     service = get_ticket_service(request)
     ticket = service.create_ticket(data)
     response.headers["Location"] = f"{request.url.path}/{ticket.ticket_id}"
-    sync_sheet(request, ticket)  # 手作業の転記をなくす（ベストエフォート）
+    sync_sheet(request, ticket)
     return ticket
 
 
@@ -121,7 +131,7 @@ def get_ticket(
     settings: Settings = Depends(get_settings),
 ) -> TicketResponse:
     service = get_ticket_service(request)
-    return _to_ticket_response(service.get_ticket(ticket_id), settings)
+    return _to_ticket_response(service.get_ticket(ticket_id), settings, request)
 
 
 @router.patch("/{ticket_id}", response_model=TicketResponse)
@@ -132,19 +142,14 @@ def update_ticket(
     content_type: str | None = Header(None),
     settings: Settings = Depends(get_settings),
 ) -> TicketResponse:
-    """担当者が確定した判定・ステータスを保存する。version が古いと 409（同時編集の防止）。"""
     service = get_ticket_service(request)
     updated = service.update_ticket(ticket_id, data)
     sync_sheet(request, updated)
-    return _to_ticket_response(updated, settings)
+    return _to_ticket_response(updated, settings, request)
 
 
 @router.get("/{ticket_id}/assist", response_model=TicketAssistResponse)
 def get_assist(request: Request, ticket_id: str = _TICKET_ID_PATH) -> TicketAssistResponse:
-    """判定の案（過去の類似事例・分類基準表）・注文情報・FAQ 候補・不足情報を返す。
-
-    LLM は使わない。すべて案であり、確定は担当者が PATCH で行う。
-    """
     service = get_ticket_service(request)
     ticket = service.get_ticket(ticket_id)
     assist_service = request.app.state.assist_service
@@ -152,15 +157,31 @@ def get_assist(request: Request, ticket_id: str = _TICKET_ID_PATH) -> TicketAssi
     return result
 
 
+def _with_overrides(
+    ticket: Ticket,
+    priority: str | None,
+    assigned_team: str | None,
+    category: str | None,
+) -> Ticket:
+    update = {
+        k: v
+        for k, v in (("priority", priority), ("assigned_team", assigned_team), ("category", category))
+        if v
+    }
+    return ticket.model_copy(update=update) if update else ticket
+
+
 @router.get("/{ticket_id}/handoff-draft", response_model=HandoffDraftResponse)
 def get_handoff_draft(
     request: Request,
     ticket_id: str = _TICKET_ID_PATH,
+    priority: str | None = Query(None, max_length=40),
+    assigned_team: str | None = Query(None, max_length=80),
+    category: str | None = Query(None, max_length=40),
     settings: Settings = Depends(get_settings),
 ) -> HandoffDraftResponse:
-    """お客様への一次返信（「担当部署から○日までにご連絡します」）の下書き。"""
     service = get_ticket_service(request)
-    ticket = service.get_ticket(ticket_id)
+    ticket = _with_overrides(service.get_ticket(ticket_id), priority, assigned_team, category)
     return render_handoff_draft(ticket, datetime.now(UTC), settings)
 
 
@@ -168,11 +189,14 @@ def get_handoff_draft(
 def get_handoff_memo(
     request: Request,
     ticket_id: str = _TICKET_ID_PATH,
+    priority: str | None = Query(None, max_length=40),
+    assigned_team: str | None = Query(None, max_length=80),
+    category: str | None = Query(None, max_length=40),
+    team: str | None = Query(None, max_length=80),
     settings: Settings = Depends(get_settings),
 ) -> HandoffMemoResponse:
-    """専門部署への引き継ぎメモ（社内向け）の下書き。送信はしない。"""
     service = get_ticket_service(request)
-    ticket = service.get_ticket(ticket_id)
+    ticket = _with_overrides(service.get_ticket(ticket_id), priority, team or assigned_team, category)
     due = compute_due_at(ticket.created_at, ticket.priority, settings)
     order = request.app.state.order_book.get(ticket.order_number)
     return render_handoff_memo(ticket, due, order)
@@ -189,7 +213,6 @@ def record_first_response(
     ticket_id: str = _TICKET_ID_PATH,
     settings: Settings = Depends(get_settings),
 ) -> TicketResponse:
-    """アプリの外（メールソフトなど）で返信したときに、初回返信の時刻を記録する。"""
     now = datetime.now(UTC)
     responded_at = data.responded_at if data.responded_at is not None else now
 
@@ -208,7 +231,7 @@ def record_first_response(
         responded_at=responded_at,
     )
     sync_sheet(request, updated)
-    return _to_ticket_response(updated, settings)
+    return _to_ticket_response(updated, settings, request)
 
 
 @router.post("/{ticket_id}/reply", response_model=ReplyResponse, status_code=status.HTTP_200_OK)
@@ -218,12 +241,6 @@ def reply_ticket(
     ticket_id: str = _TICKET_ID_PATH,
     settings: Settings = Depends(get_settings),
 ) -> ReplyResponse:
-    """担当者が確認した返信文を送り、返信の時刻を自動で記録する。
-
-    - 担当者がボタンを押したときだけ動く（AI が自動で送ることはない。ゲート G3）。
-    - SMTP が設定されていなければメールは送らず、記録だけ行う（研修の Mock 環境）。
-    - 初回返信が未記録なら、この返信を初回返信として記録する（お客様 FB「自動で記録してほしい」）。
-    """
     service = get_ticket_service(request)
     ticket = service.get_ticket(ticket_id)
 
@@ -253,7 +270,38 @@ def reply_ticket(
     )
     sync_sheet(request, updated)
     return ReplyResponse(
-        ticket=_to_ticket_response(updated, settings),
+        ticket=_to_ticket_response(updated, settings, request),
         delivery=delivery,  # type: ignore[arg-type]
         first_response_recorded=first,
+    )
+
+
+@router.post(
+    "/{ticket_id}/internal-message",
+    response_model=InternalMessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def send_internal_message(
+    data: InternalMessageRequest,
+    request: Request,
+    ticket_id: str = _TICKET_ID_PATH,
+    settings: Settings = Depends(get_settings),
+) -> InternalMessageResponse:
+    service = get_ticket_service(request)
+    service.get_ticket(ticket_id)
+
+    email_service = EmailService(settings)
+    address = settings.team_email_map.get(data.to_team)
+    delivery = "outbox"
+    if email_service.is_configured and address:
+        email_service.send_reply(to_address=address, subject=data.subject, body=data.body)
+        delivery = "smtp"
+
+    message = InternalMessage(sent_at=datetime.now(UTC), to_team=data.to_team, subject=data.subject)
+    updated = request.app.state.ticket_repository.record_internal_message(ticket_id, message)
+    logger.info("internal message recorded: ticket_id=%s delivery=%s", ticket_id, delivery)
+    sync_sheet(request, updated)
+    return InternalMessageResponse(
+        ticket=_to_ticket_response(updated, settings, request),
+        delivery=delivery,  # type: ignore[arg-type]
     )

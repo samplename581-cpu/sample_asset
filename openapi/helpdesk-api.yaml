@@ -158,6 +158,14 @@ paths:
         - {name: ticket_id, in: path, required: true, schema: {type: string}}
       responses:
         "200": {description: ReplyResponse}
+  /tickets/{ticket_id}/internal-message:
+    post:
+      operationId: sendInternalMessage
+      tags: [tickets]
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: InternalMessageResponse}
   /sheet/download:
     get:
       operationId: downloadSheet
@@ -303,6 +311,16 @@ components:
           type: array
           description: お客様への返信の記録（本文は保存しない）。初回返信の自動記録と「人の修正率」の計測に使う。
           items: {$ref: "#/components/schemas/ResponseRecord"}
+        internal_messages:
+          type: array
+          items: {$ref: "#/components/schemas/InternalMessage"}
+    InternalMessage:
+      type: object
+      required: [sent_at, to_team, subject]
+      properties:
+        sent_at: {type: string, format: date-time}
+        to_team: {type: string, maxLength: 80}
+        subject: {type: string, maxLength: 200}
     ResponseRecord:
       type: object
       required: [sent_at, response_type, channel]

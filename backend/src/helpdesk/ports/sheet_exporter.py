@@ -13,7 +13,6 @@ class SheetExporter(Protocol):
         ...
 
     def upsert_ticket(self, ticket: Ticket) -> bool:
-        """同じ受付番号の行を上書き、なければ追記する。失敗時は False（例外は投げない）。"""
         ...
 
     def rebuild(self, tickets: list[Ticket]) -> bool:
@@ -21,5 +20,4 @@ class SheetExporter(Protocol):
         ...
 
     def to_bytes(self, tickets: list[Ticket]) -> bytes:
-        """全チケットを書いたブックをメモリ上で作って返す（ダウンロード用）。"""
         ...

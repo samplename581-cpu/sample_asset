@@ -1,19 +1,3 @@
-"""ExcelSheetExporter — openpyxl を使った「問い合わせ管理シート」の書き出しアダプター。
-
-お客様 FB（12/1）「Excel をメインで見る」「他の部署は Excel で連携する」を受けて、
-アプリで変えた判定・ステータス・初回返信も Excel に反映する（アプリが正、Excel は写し）。
-
-書き込みルール:
-- 見出し行は「受付番号」というセル値を持つ行として検出し、列は見出し名で特定する
-  （メールアドレス列のある 14 列版・ない 13 列版の両方に対応）
-- 受付番号が同じ行があれば上書き、なければ最初の空き行に追記する（行の挿入はしない）
-- 見出しの右端に「初回返信期限」「初回返信日時」列を足す（お客様のシートにない情報のため）
-- 行数がテンプレートの入力規則・集計式の範囲を超えたら、範囲を広げる
-- 出力ファイルがない場合はテンプレートをコピーして初期化（テンプレート自体は変更しない）
-- 一時ファイル経由の保存（アトミック）＋スレッドロック
-- ログには ticket_id とエラー種別のみ（個人情報は出さない）
-"""
-
 from __future__ import annotations
 
 import io
@@ -40,12 +24,12 @@ _JST = ZoneInfo("Asia/Tokyo")
 
 DUE_HEADER = "初回返信期限"
 FIRST_RESPONSE_HEADER = "初回返信日時"
-EXTRA_HEADERS = (DUE_HEADER, FIRST_RESPONSE_HEADER)
+INTERNAL_HEADER = "専門部署へ連絡"
+EXTRA_HEADERS = (DUE_HEADER, FIRST_RESPONSE_HEADER, INTERNAL_HEADER)
 
-# 見出し名 → Ticket 属性 or 特殊処理キー
 _HEADER_TO_FIELD: dict[str, str] = {
     "受付番号": "ticket_id",
-    "受付日時": "_received_at",  # 日本時間に変換
+    "受付日時": "_received_at",
     "お客様名": "customer_name",
     "メールアドレス": "customer_email",  # 見出しがある場合のみ
     "注文番号": "_order_number",  # None → "—"
@@ -60,9 +44,9 @@ _HEADER_TO_FIELD: dict[str, str] = {
     "備考": "_notes",  # has_attachment 考慮
     DUE_HEADER: "_due_at",
     FIRST_RESPONSE_HEADER: "_first_response_at",
+    INTERNAL_HEADER: "_internal",
 }
 
-# テンプレートの入力規則・集計式が参照する最終行（例: $H$5:$H$204 の 204）
 _RANGE_END = re.compile(r"(\$?[A-Z]{1,3}\$?)(\d+)(?=[,\s)\"]|$)")
 _CAPACITY_MARGIN = 200
 
@@ -77,8 +61,6 @@ DueAtFn = Callable[[Ticket], datetime]
 
 
 class ExcelSheetExporter:
-    """Excel シートへの追記・更新・再構築を担うアダプター。"""
-
     def __init__(
         self, template_path: str, output_path: str, due_at_fn: DueAtFn | None = None
     ) -> None:
@@ -96,11 +78,9 @@ class ExcelSheetExporter:
     # ------------------------------------------------------------------
 
     def append_ticket(self, ticket: Ticket) -> None:
-        """新しい問い合わせを書き出す（同じ受付番号があれば上書き = 冪等）。"""
         self.upsert_ticket(ticket)
 
     def upsert_ticket(self, ticket: Ticket) -> bool:
-        """チケット1件を出力ファイルに反映する。失敗しても例外は投げず False を返す。"""
         with self._lock:
             try:
                 self._ensure_output_exists()
@@ -150,7 +130,6 @@ class ExcelSheetExporter:
             return False
 
     def to_bytes(self, tickets: list[Ticket]) -> bytes:
-        """全チケットを書いたブックをメモリ上で作って返す（ダウンロード用。ファイルは触らない）。"""
         wb = self._build_workbook(tickets)
         if wb is None:
             raise ValueError("テンプレートに見出し行がありません")
@@ -198,6 +177,11 @@ class ExcelSheetExporter:
                 return None
             label = f"（{ticket.first_response_type}）" if ticket.first_response_type else ""
             return f"{_fmt_jst(ticket.first_response_at)}{label}"
+        if key == "_internal":
+            if not ticket.internal_messages:
+                return None
+            last = ticket.internal_messages[-1]
+            return f"{_fmt_jst(last.sent_at)}（{last.to_team}）"
         return getattr(ticket, key, None)
 
     def _ensure_output_exists(self) -> None:
@@ -208,7 +192,6 @@ class ExcelSheetExporter:
         ws = wb.worksheets[0]
         header_row, col_map = self._detect_header(ws)
         if header_row is not None:
-            # テンプレートに入っているサンプル行は消す（書式・入力規則は残す）
             self._clear_data_rows(ws, header_row)
             self._ensure_extra_headers(ws, header_row, col_map)
         self._save_atomic(wb)
@@ -235,7 +218,6 @@ class ExcelSheetExporter:
 
     @staticmethod
     def _ensure_extra_headers(ws: Any, header_row: int, col_map: dict[str, int]) -> dict[str, int]:
-        """「初回返信期限」「初回返信日時」の見出しがなければ右端に足す（書式は左隣を写す）。"""
         col_map = dict(col_map)
         last_col = max(col_map.values())
         for header in EXTRA_HEADERS:
@@ -263,7 +245,6 @@ class ExcelSheetExporter:
 
     @staticmethod
     def _find_empty_row(ws: Any, header_row: int, id_col: int) -> int:
-        """「受付番号」列が空の最初のデータ行。すべて埋まっていれば最終行の次。"""
         for row in ws.iter_rows(min_row=header_row + 1, min_col=id_col, max_col=id_col):
             cell = row[0]
             if cell.value is None or str(cell.value).strip() == "":
@@ -271,7 +252,6 @@ class ExcelSheetExporter:
         return int(ws.max_row) + 1
 
     def _write_row(self, ws: Any, row_num: int, col_map: dict[str, int], ticket: Ticket) -> None:
-        """指定行にチケットの各項目を書く。空になった項目はセルも空にする。"""
         for header_name, key in _HEADER_TO_FIELD.items():
             col = col_map.get(header_name)
             if col is None:
@@ -280,7 +260,6 @@ class ExcelSheetExporter:
 
     @staticmethod
     def _ensure_capacity(wb: Any, ws: Any, last_row: int) -> None:
-        """入力規則（プルダウン）と集計式の参照範囲が last_row を含むように広げる。"""
         current_end = 0
         for dv in ws.data_validations.dataValidation:
             for rng in str(dv.sqref).split():

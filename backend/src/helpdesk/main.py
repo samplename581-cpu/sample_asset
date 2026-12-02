@@ -190,7 +190,6 @@ def _load_rag_service(settings: Any) -> RagService | None:
 
 
 def _check_sheet_template(template_path: str) -> None:
-    """起動時にテンプレートの見出しを検査する（問題があれば警告するが起動は止めない）。"""
     try:
         import openpyxl
 

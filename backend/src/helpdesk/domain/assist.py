@@ -1,18 +1,3 @@
-"""判定の補助（類似事例・ルール・情報不足の検知）。LLM を使わない純粋なロジック。
-
-お客様 FB（12/1）への対応:
-- 「過去の問い合わせ一覧から、問い合わせの緊急度を提案できるようにしてほしい」
-- 「同じ基準で複数人で判断できるようにしてほしい」
-- 「内容も鑑みた上で判断をしてほしい（経過時間＋内容）」
-
-方針:
-- 過去の管理シート（前例）で、内容が似ている問い合わせの判定を多数決で提案する。
-- 分類基準表に書かれた条件（配送予定日まで2日以内 → 高 など）はルールとして上書きし、
-  理由を必ず表示する。提案はあくまで案で、確定は担当者が行う（ゲート G3）。
-- 文字の 2-gram / 3-gram による類似度を使う。外部サービスに何も送らないため、
-  お客様名などの個人情報が外へ出ることはない（ゲート G2）。
-"""
-
 from __future__ import annotations
 
 import math
@@ -32,15 +17,12 @@ TEAM_DESK = "窓口担当"
 TEAM_DELIVERY = "配送センター担当"
 TEAM_REPAIR = "修理・アフターサービス担当"
 
-# 分類基準表（緊急度「高」の例）に対応するキーワード
 _HIGH_PRIORITY_KEYWORDS = (
     "使えない", "使えません", "ケガ", "怪我", "危ない", "危険", "子ども", "子供",
     "届かない", "届きません", "過ぎても",
 )  # fmt: skip
-# 配送日の変更・前倒しの依頼と判断する語
 _DATE_CHANGE_WORDS = ("変更", "早め", "早く", "遅らせ", "延期", "日程")
 
-# お客様が選ぶ「お問い合わせの種類」→ 分類基準表のカテゴリ（目安）
 INQUIRY_TYPE_TO_CATEGORY = {
     "配送について": "配送関連",
     "商品の傷・不具合": "商品不良・破損",
@@ -53,7 +35,6 @@ _STRIP = re.compile(r"[\s、。，．,.!?！？「」『』（）()・\-ー〜~]
 
 
 def normalize(text: str) -> str:
-    """全角・半角をそろえ、空白と記号を除く。"""
     return _STRIP.sub("", unicodedata.normalize("NFKC", text)).lower()
 
 
@@ -92,8 +73,6 @@ class SimilarHit:
 
 
 class CaseIndex:
-    """TF-IDF（文字 n-gram）で過去事例を引く小さな索引。"""
-
     def __init__(self, cases: Iterable[CaseRecord]) -> None:
         self.cases: list[CaseRecord] = list(cases)
         doc_freq: Counter[str] = Counter()
@@ -142,7 +121,7 @@ class CaseIndex:
 class FieldVote:
     value: str
     confidence: float
-    source: str  # "過去事例" / "分類基準表"
+    source: str
 
 
 @dataclass
@@ -161,7 +140,6 @@ class AssistResult:
 
 
 def vote(hits: Sequence[SimilarHit]) -> dict[str, FieldVote]:
-    """類似度で重み付けした多数決。完全一致に近い前例ほど強く効く。"""
     result: dict[str, FieldVote] = {}
     for key in FIELDS:
         scores: dict[str, float] = {}
@@ -170,15 +148,14 @@ def vote(hits: Sequence[SimilarHit]) -> dict[str, FieldVote]:
             total = sum(counts.values())
             if total == 0:
                 continue
-            weight = hit.similarity**3  # 似ていない前例の影響を小さくする
+            weight = hit.similarity**3
             for value, n in counts.items():
-                # 空欄（例: FAQ番号なし）も「その値を付けなかった」票として数える
                 scores[value] = scores.get(value, 0.0) + weight * n / total
         if not scores:
             continue
         best, best_score = max(scores.items(), key=lambda kv: kv[1])
         if not best:
-            continue  # 前例の多くが空欄なら、案を出さない
+            continue
         total_score = sum(scores.values())
         result[key] = FieldVote(
             value=best, confidence=round(best_score / total_score, 3), source="過去事例"
@@ -197,21 +174,17 @@ def _days_until(target: str | None, base: date) -> int | None:
 
 @dataclass(frozen=True)
 class CategoryRule:
-    """分類基準表の 1 行（カテゴリ・見分けるキーワード・対応先）。"""
-
     name: str
     keywords: tuple[str, ...]
     team: str
 
 
 def _stem(word: str) -> str:
-    """「ぐらつく」→「ぐらつ」のように語尾を落とし、活用（ぐらつきます等）にも当たるようにする。"""
     norm = normalize(word)
     return norm[:-1] if len(norm) >= 3 and norm[-1] in "くむるうつす" else norm
 
 
 def keyword_category(description: str, rules: Sequence[CategoryRule]) -> tuple[CategoryRule, list[str]] | None:
-    """見分けるキーワードの当たり数が 1 カテゴリだけ最多なら、そのカテゴリを返す。"""
     norm = normalize(description)
     scored = [(rule, [k for k in rule.keywords if k and _stem(k) in norm]) for rule in rules]
     scored = [(r, ws) for r, ws in scored if ws]
@@ -219,7 +192,7 @@ def keyword_category(description: str, rules: Sequence[CategoryRule]) -> tuple[C
         return None
     scored.sort(key=lambda x: -len(x[1]))
     if len(scored) > 1 and len(scored[0][1]) == len(scored[1][1]):
-        return None  # 「変更」のように複数カテゴリにまたがる語だけなら決めない
+        return None
     return scored[0]
 
 
@@ -231,7 +204,6 @@ def apply_rules(
     category_rules: Sequence[CategoryRule] = (),
     best_similarity: float | None = None,
 ) -> list[RuleNote]:
-    """分類基準表・FAQ の条件で提案を補正し、理由を返す（votes をその場で書き換える）。"""
     notes: list[RuleNote] = []
 
     def set_value(key: str, value: str, reason: str) -> None:
@@ -244,7 +216,6 @@ def apply_rules(
         votes[key] = FieldVote(value=value, confidence=1.0, source="分類基準表")
         notes.append(RuleNote(field=key, value=value, reason=reason))
 
-    # 似た前例が弱いときは、分類基準表の「見分けるキーワード」でカテゴリを決める
     weak = best_similarity is None or best_similarity < 0.5 or (
         "category" in votes and votes["category"].confidence < 0.7
     )
@@ -260,7 +231,7 @@ def apply_rules(
                 votes.pop("faq_id", None)
                 set_value("faq_id", "FAQ-06", "FAQ-06：傷や破損の写真を送っていただき、修理担当から連絡")
             elif rule.team == TEAM_DESK:
-                votes.pop("faq_id", None)  # 前例の FAQ は別カテゴリのものなので外す
+                votes.pop("faq_id", None)
                 set_value("handling_type", FAQ_ANSWER, f"「{rule.name}」は分類基準表の対応先が窓口担当（FAQで回答）")
                 set_value("assigned_team", TEAM_DESK, "分類基準表の対応先")
 
@@ -329,7 +300,6 @@ def detect_missing_information(
     has_attachment: bool,
     best_similarity: float | None,
 ) -> list[str]:
-    """回答・判定に足りない情報を、担当者が次にやることの形で返す。"""
     missing: list[str] = []
     if not order_number:
         if order_candidates:

@@ -105,12 +105,6 @@ def render_handoff_memo(
     due_at: datetime,
     order: Mapping[str, Any] | None,
 ) -> HandoffMemoResponse:
-    """専門部署への引き継ぎメモ（社内向け）の下書きを作る。LLM を使わない。送信しない。
-
-    観察では、引き継ぎは「フォーム通知メールに一言添えて転送」だけで、緊急度・期限・
-    お客様へ何を伝えたかが伝わっていなかった。お客様 FB「他の部署への伝達も、内部とはいえ
-    一度人の目で確認できるようにしてほしい」に合わせ、下書きを画面に出して担当者が直してから送る。
-    """
     logger.info("引き継ぎメモ下書きを生成します: ticket_id=%s", ticket.ticket_id)
     team = ticket.assigned_team if ticket.assigned_team and ticket.assigned_team != "窓口担当" else "担当部署"
     if ticket.first_response_at is not None:

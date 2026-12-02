@@ -1,20 +1,3 @@
-"""evaluate_assist.py — 判定の案（類似事例＋分類基準表）が、人の判定とどれくらい一致するかを測る。
-
-評価基準（fde_bob_kit の evaluation-criteria.md「C. AI 品質」）の「判定の一致率」を出す。
-
-評価は 2 種類:
-1. 過去事例の交差検証（leave-one-pattern-out）
-   過去 4 か月の管理シートの「問い合わせ内容（要約）」1 パターンずつを、
-   そのパターンを除いた残りだけで予測し、そのパターンで多数派だった判定と比べる。
-   → 「初めて見る言い回しの問い合わせ」でどれくらい当たるか。件数で重み付けする。
-2. 判定済みの管理シート（正解ラベル付き）
-   assets のテンプレート（10/20 分）や、業務観察で受け取った 11/19 分など、
-   担当者が判定済みの行を入力し、注文情報も使ったうえで判定と比べる。
-
-Usage (sample_asset/ ディレクトリで実行):
-    uv run python backend/scripts/evaluate_assist.py [判定済みの管理シート.xlsx ...] [--out docs/fde/ai_quality.md]
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -72,7 +55,6 @@ def _predict(index: CaseIndex, text: str, rules: list[CategoryRule], exclude: st
 
 
 def temporal_split(history_dir: Path, rules: list[CategoryRule], test_month: str = "2026-11") -> dict[str, Any]:
-    """test_month より前の月だけを前例にして、test_month の問い合わせを予測する（現実に近い評価）。"""
     rows: list[dict[str, Any]] = []
     for path in sorted(history_dir.glob("*.xlsx")):
         rows.extend(read_sheet_rows(path))
@@ -162,7 +144,7 @@ def labeled_sheets(service: AssistService, paths: list[Path]) -> dict[str, Any]:
     for path in paths:
         for row in read_sheet_rows(path):
             if not row.get("カテゴリ"):
-                continue  # 未判定の行は正解がない
+                continue
             ticket = _ticket_from_row(row)
             result = service.analyze(ticket)
             for key in FIELDS:

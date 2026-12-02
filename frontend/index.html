@@ -20,7 +20,6 @@
   </header>
 
   <div class="layout">
-    <!-- 左ペイン: 件数・絞り込み・一覧 -->
     <aside class="pane-left">
       <div id="countTiles" class="count-tiles" aria-label="件数"></div>
       <div id="metricsBar" class="metrics-bar">
@@ -53,7 +52,6 @@
       </div>
     </aside>
 
-    <!-- 右ペイン -->
     <main class="pane-right" id="detailPane">
       <div id="errorBox" class="error-box hidden" role="alert"></div>
       <div id="loadingSpinner" class="loading hidden">処理中…</div>
@@ -61,7 +59,6 @@
         <p>左の一覧から問い合わせを選んでください</p>
       </div>
 
-      <!-- 問い合わせフォーム（お客様が入力する画面の代わり） -->
       <section id="inquiryForm" class="hidden">
         <h2>お問い合わせフォーム</h2>
         <p class="meta-text">お客様がオンラインストアで入力するフォームと同じ項目です。送信すると受付番号が発行され、管理シート（Excel）に自動で転記されます。</p>
@@ -110,41 +107,38 @@
         </div>
       </section>
 
-      <!-- 問い合わせの詳細 -->
       <div id="ticketDetail" class="hidden">
         <section class="detail-header">
           <span id="detailId" class="ticket-id"></span>
           <span id="detailStatus" class="status-badge"></span>
           <span id="detailDeadline"></span>
         </section>
-        <h2 id="detailTitle"></h2>
-        <dl id="detailMeta" class="meta-grid"></dl>
-        <p id="detailDesc" class="description"></p>
 
-        <!-- 確認が必要なこと -->
+        <section class="card mail-card">
+          <div class="mail-head">
+            <div id="mailSubject" class="mail-subject"></div>
+            <div id="mailFrom" class="mail-from"></div>
+          </div>
+          <pre id="mailBody" class="mail-body"></pre>
+          <div id="mailAttach" class="mail-attach hidden"></div>
+        </section>
+
         <div id="missingBox" class="notice-box hidden">
           <strong>確認が必要なこと</strong>
           <ul id="missingList"></ul>
         </div>
 
-        <!-- 注文情報 -->
-        <section id="orderSection" class="card hidden">
-          <h3>注文情報 <span class="h-note">注文管理システムより（画面を切り替えずに確認できます）</span></h3>
+        <details id="orderSection" class="card hidden" open>
+          <summary class="card-summary">注文情報</summary>
           <div id="orderBody"></div>
-        </section>
+        </details>
 
-        <!-- 判定 -->
         <section class="card">
-          <h3>判定 <span class="h-note">案は過去 4 か月の管理シートと分類基準表から作っています。確定するのは担当者です</span></h3>
+          <h3>判定 <span class="h-note">候補を入れてあります。確認して必要なら直してください</span></h3>
           <div id="judgeForm" class="judge-grid"></div>
           <div class="field-inline">
             <label for="jNotes">備考</label>
             <input id="jNotes" type="text" maxlength="4000" placeholder="例）写真あり。使用はできる" />
-          </div>
-          <div class="action-row">
-            <button id="btnApplySuggestion" class="btn-secondary">↓ 案をすべて入れる</button>
-            <button id="btnSaveJudge" class="btn-primary">判定を保存（Excel にも反映）</button>
-            <span id="judgeSaved" class="saved-note hidden">保存しました</span>
           </div>
           <ul id="ruleNotes" class="rule-notes"></ul>
           <details id="similarBox" class="similar-box">
@@ -156,57 +150,45 @@
           </details>
         </section>
 
-        <!-- 返信 -->
         <section class="card">
-          <h3>お客様への返信 <span class="h-note">下書きは担当者が確認・修正してから送ります（自動では送りません）</span></h3>
-          <div id="faqCandidates" class="faq-cards"></div>
-          <div class="action-row">
-            <button id="btnHandoffDraft" class="btn-secondary">📋 一次返信の下書き（専門部署へ引き継ぐ件）</button>
-            <button id="btnDraft" class="btn-secondary">✏️ AI で回答案を作成</button>
+          <div class="card-title-row">
+            <label class="send-check"><input type="checkbox" id="chkCustomer" /> お客様へ返信する</label>
+            <select id="replyType" aria-label="返信の種類">
+              <option value="回答">回答</option>
+              <option value="一次返信">一次返信</option>
+            </select>
+          </div>
+          <div id="faqCandidates" class="faq-chips"></div>
+          <textarea id="replyText" rows="10"></textarea>
+          <div class="action-row small-row">
+            <span id="composerSource" class="composer-source"></span>
+            <button id="btnHandoffDraft" class="btn-secondary btn-small">一次返信のひな形</button>
+            <button id="btnDraft" class="btn-secondary btn-small">AI で回答案</button>
+            <button id="btnToInternal" class="btn-secondary btn-small">この文面を専門部署にも送る ↓</button>
           </div>
           <div id="draftInfo" class="hidden">
-            <div class="warning-box">⚠️ AI が作った下書きです。参照元と照らして内容を確認してください。</div>
-            <h4>参照元</h4>
             <ul id="citationList" class="source-list"></ul>
             <p id="draftMeta" class="meta-text"></p>
           </div>
-          <div class="composer">
-            <div class="composer-head">
-              <span id="composerSource" class="composer-source">下書き：なし</span>
-              <label for="replyType">返信の種類</label>
-              <select id="replyType">
-                <option value="回答">回答</option>
-                <option value="一次返信">一次返信（引き継ぎのご連絡など）</option>
-              </select>
-            </div>
-            <textarea id="replyText" rows="10" placeholder="FAQ の候補や下書きボタンで文面を入れるか、直接入力してください"></textarea>
-            <div class="action-row">
-              <button id="btnCopyReply" class="btn-secondary">コピー</button>
-              <button id="btnSendReply" class="btn-primary">送信して記録</button>
-              <button id="btnRecordOnly" class="btn-link-plain" title="メールソフトなど、アプリの外で返信したとき">アプリの外で返信した → 初回返信だけ記録</button>
-            </div>
-            <div id="replyDone" class="hidden done-box" aria-live="polite"></div>
-          </div>
         </section>
 
-        <!-- 専門部署への引き継ぎ -->
-        <section id="handoffMemoSection" class="card">
-          <h3>専門部署への引き継ぎ <span class="h-note">社内向けのメモです。内容を確認してから社内メールで送ってください</span></h3>
-          <div class="action-row">
-            <button id="btnHandoffMemo" class="btn-secondary">📨 引き継ぎメモの下書きを作成</button>
-          </div>
-          <div id="handoffMemoBox" class="hidden">
-            <input id="handoffMemoSubject" type="text" class="memo-subject" aria-label="件名" />
-            <textarea id="handoffMemoText" rows="14"></textarea>
-            <div class="action-row">
-              <button id="btnCopyMemo" class="btn-secondary">件名と本文をコピー</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- 返信の記録 -->
         <section class="card">
-          <h3>返信の記録</h3>
+          <div class="card-title-row">
+            <label class="send-check"><input type="checkbox" id="chkInternal" /> 専門部署へ連絡する</label>
+            <select id="internalTeam" aria-label="連絡先"></select>
+          </div>
+          <input id="handoffMemoSubject" type="text" class="memo-subject" aria-label="件名" />
+          <textarea id="handoffMemoText" rows="12"></textarea>
+        </section>
+
+        <div class="confirm-bar">
+          <span id="confirmSummary" class="confirm-summary"></span>
+          <button id="btnConfirmAll" class="btn-primary">確認して確定</button>
+        </div>
+        <div id="confirmDone" class="hidden done-box" aria-live="polite"></div>
+
+        <section class="card">
+          <h3>対応の記録</h3>
           <ul id="responseLog" class="response-log"></ul>
         </section>
       </div>

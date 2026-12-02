@@ -25,14 +25,17 @@ DraftSource = Literal["AI回答案", "FAQひな形", "一次返信ひな形", "�
 
 
 class ResponseRecord(BaseModel):
-    """お客様への返信の記録。本文は保存しない（返信はメールソフト側に残る）。"""
-
     sent_at: datetime
     response_type: ResponseType
     channel: Literal["アプリから送信", "アプリ外で送信"]
     draft_source: DraftSource | None = None
-    # 下書きを担当者が書き換えてから送ったか（評価基準「人の修正率」の計測に使う）
     edited: bool | None = None
+
+
+class InternalMessage(BaseModel):
+    sent_at: datetime
+    to_team: str = Field(max_length=80)
+    subject: str = Field(max_length=200)
 
 
 class Ticket(BaseModel):
@@ -63,6 +66,7 @@ class Ticket(BaseModel):
     first_response_at: datetime | None = None
     first_response_type: ResponseType | None = None
     responses: list[ResponseRecord] = Field(default_factory=list)
+    internal_messages: list[InternalMessage] = Field(default_factory=list)
 
     @field_validator("ticket_id")
     @classmethod
@@ -120,8 +124,6 @@ class FirstResponseCreate(BaseModel):
 
 
 class ReplyRequest(BaseModel):
-    """担当者が確認・編集した返信文を送る（または送ったことを記録する）。"""
-
     model_config = ConfigDict(extra="forbid")
 
     subject: str = Field(min_length=1, max_length=200, default="お問い合わせへの回答")
@@ -135,6 +137,19 @@ class ReplyResponse(BaseModel):
     ticket: TicketResponse
     delivery: Literal["smtp", "outbox"]
     first_response_recorded: bool
+
+
+class InternalMessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    to_team: str = Field(min_length=1, max_length=80)
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=10000)
+
+
+class InternalMessageResponse(BaseModel):
+    ticket: TicketResponse
+    delivery: Literal["smtp", "outbox"]
 
 
 class OrderInfo(BaseModel):
@@ -189,17 +204,15 @@ class FaqCandidate(BaseModel):
     title: str
     answer: str | None
     completion_policy: str | None = None
-    share: float | None = None  # 似た前例でこの FAQ が使われた割合
-    reply_text: str | None = None  # お客様名・署名を差し込んだ返信ひな形（送信はしない）
+    share: float | None = None
+    reply_text: str | None = None
 
 
 class TicketAssistResponse(BaseModel):
-    """判定の補助情報。すべて「案」であり、確定・送信は担当者が行う。"""
-
     ticket_id: str
     needs_human_confirmation: bool = True
     suggestion: AssistSuggestion
-    basis_rows: int  # 提案の根拠になった過去の問い合わせ件数
+    basis_rows: int
     similar_cases: list[SimilarCase]
     rule_notes: list[RuleNoteOut]
     missing_information: list[str]
@@ -209,8 +222,6 @@ class TicketAssistResponse(BaseModel):
 
 
 class HandoffMemoResponse(BaseModel):
-    """専門部署への引き継ぎメモの下書き（社内向け）。送信はしない。"""
-
     ticket_id: str
     to_team: str
     subject: str
@@ -218,10 +229,10 @@ class HandoffMemoResponse(BaseModel):
 
 
 class TicketResponse(Ticket):
-    """API レスポンス用 Ticket。due_at と deadline_status を追加する。"""
-
     due_at: datetime
     deadline_status: str
+    suggested_category: str | None = None
+    suggested_priority: str | None = None
 
 
 class TicketResponsePage(BaseModel):
@@ -320,8 +331,8 @@ class ResponseTimeMetrics(BaseModel):
     sl_rate: float | None                               # 返信済みが0件のとき None（0.0〜1.0）
     overdue_open: int                                   # 未返信で now > due_at の件数
     by_response_type: dict[str, ByResponseTypeMetrics]  # キー: "一次返信" / "回答"
-    replies_from_app: int = 0                           # アプリから送った（記録した）返信の件数
-    draft_edited_rate: float | None = None              # 下書きを書き換えてから送った割合（人の修正率）
+    replies_from_app: int = 0
+    draft_edited_rate: float | None = None
 
 
 ReplyResponse.model_rebuild()

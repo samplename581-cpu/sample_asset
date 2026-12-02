@@ -77,12 +77,10 @@ class EmailService:
                         server.login(s.SMTP_USER, s.SMTP_PASSWORD)
                     server.send_message(msg)
         except smtplib.SMTPException as exc:
-            # 例外メッセージに宛先が含まれることがあるため、種別だけを残す（G2）
             logger.error("SMTP error while sending reply: error_type=%s", type(exc).__name__)
             raise ProviderError("メール送信に失敗しました") from exc
         except OSError as exc:
             logger.error("Network error while sending reply: error_type=%s", type(exc).__name__)
             raise ProviderError("SMTPサーバーに接続できませんでした") from exc
 
-        # 宛先・件名・本文はログに出さない（個人情報を含むため）
         logger.info("Reply sent via SMTP")

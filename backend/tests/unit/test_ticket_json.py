@@ -120,7 +120,6 @@ def test_list_status_filter(tmp_repo: JsonTicketRepository) -> None:
 
 
 def test_create_ticket_id_prefix(tmp_repo: JsonTicketRepository) -> None:
-    """`create_ticket` で `ticket_id` が管理シートと同じ「Q+受付月日-連番」であること。"""
     new_ticket = TicketCreate(
         customer_name="新規 顧客",
         customer_email="new@example.com",

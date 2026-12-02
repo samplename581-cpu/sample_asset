@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 from helpdesk.domain.models import (
+    InternalMessage,
     ResponseRecord,
     Ticket,
     TicketCreate,
@@ -30,4 +31,5 @@ class TicketRepository(Protocol):
         responded_at: datetime,
     ) -> Ticket: ...
     def record_response(self, ticket_id: str, record: ResponseRecord) -> tuple[Ticket, bool]: ...
+    def record_internal_message(self, ticket_id: str, message: InternalMessage) -> Ticket: ...
     def all_tickets(self) -> list[Ticket]: ...

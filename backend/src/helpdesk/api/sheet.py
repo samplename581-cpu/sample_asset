@@ -1,10 +1,3 @@
-"""問い合わせ管理シート（Excel）の出力。
-
-- GET  /sheet/download : 今の内容で作ったブックをダウンロードする（出力ファイルは触らない）。
-  Excel で出力ファイルを開いたままでも使えるので、デモや他部署への共有に向く。
-- POST /sheet/rebuild  : 出力ファイルを全件から作り直す（Excel を開いていて反映できなかったときの復旧）。
-"""
-
 from __future__ import annotations
 
 from datetime import datetime

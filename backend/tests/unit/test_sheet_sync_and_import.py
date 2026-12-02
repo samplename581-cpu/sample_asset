@@ -1,5 +1,3 @@
-"""Excel の上書き・列追加・範囲拡張と、過去事例・注文データの取込のテスト。"""
-
 from __future__ import annotations
 
 import sys
@@ -47,7 +45,7 @@ def test_upsert_overwrites_same_row(tmp_path: Path) -> None:
     assert ws.cell(5, header["受付番号"]).value == "Q1201-01"
     assert ws.cell(5, header["カテゴリ"]).value == "配送関連"
     assert ws.cell(5, header["緊急度"]).value == "高"
-    assert ws.cell(6, header["受付番号"]).value is None  # 行は増えない
+    assert ws.cell(6, header["受付番号"]).value is None
 
 
 def test_extra_columns_are_added_with_deadline(tmp_path: Path) -> None:
@@ -62,7 +60,6 @@ def test_extra_columns_are_added_with_deadline(tmp_path: Path) -> None:
 
 
 def test_rebuild_widens_dropdowns_and_formulas(tmp_path: Path) -> None:
-    """テンプレートの入力規則・集計式は 204 行目までなので、超えたら範囲を広げる。"""
     ex = _exporter(tmp_path)
     assert ex.rebuild([_ticket(i) for i in range(1, 251)])
     wb = openpyxl.load_workbook(tmp_path / "out.xlsx")

@@ -1,5 +1,3 @@
-"""12/1 FB 反映分の API（判定の案・判定の保存と Excel 反映・返信の自動記録・引き継ぎメモ・Excel 出力）。"""
-
 from __future__ import annotations
 
 import io
@@ -76,10 +74,9 @@ def test_assist_returns_suggestion_order_and_faq(client: TestClient) -> None:
     a = res.json()
     assert a["needs_human_confirmation"] is True
     assert a["suggestion"]["category"]["value"] == "商品不良・破損"
-    assert a["suggestion"]["priority"]["value"] == "高"  # 「使えません」「子ども」
+    assert a["suggestion"]["priority"]["value"] == "高"
     assert a["order"]["order_number"] == "MK-24588"
     assert a["faq_candidates"][0]["faq_id"] == "FAQ-06"
-    # 案を出しただけでは、チケットは変わらない（確定は人が行う）
     assert client.get(f"/api/v1/tickets/{t['ticket_id']}").json()["category"] is None
 
 
@@ -99,8 +96,7 @@ def test_patch_updates_excel_row_and_deadline(client: TestClient) -> None:
     assert row["緊急度"] == "高"
     assert row["ステータス"] == "対応中"
     assert row["備考"] == "写真あり。使用できない"
-    assert row["初回返信期限"]  # 期限の列が追加されている
-    # 古い version での更新は 409（同時編集の上書きを防ぐ）
+    assert row["初回返信期限"]
     assert client.patch(f"/api/v1/tickets/{tid}", json={"version": 1, "status": "完了"}).status_code == 409
 
 
@@ -115,24 +111,20 @@ def test_reply_records_first_response_automatically(client: TestClient, caplog: 
         )  # fmt: skip
     assert res.status_code == 200, res.text
     data = res.json()
-    assert data["delivery"] == "outbox"  # SMTP 未設定ではメールを送らない
+    assert data["delivery"] == "outbox"
     assert data["first_response_recorded"] is True
     ticket = data["ticket"]
     assert ticket["deadline_status"] == "responded"
     assert ticket["first_response_type"] == "一次返信"
     assert ticket["responses"][0]["edited"] is True
-    # 2 回目の返信は記録されるが、初回返信の時刻は変わらない
     res2 = client.post(f"/api/v1/tickets/{tid}/reply", json={"body": "回答です", "response_type": "回答"})
     assert res2.json()["first_response_recorded"] is False
     assert res2.json()["ticket"]["first_response_at"] == ticket["first_response_at"]
-    # Excel に初回返信日時が入る
     row = _sheet_rows(client.tmp_path / "runtime" / "sheet.xlsx")[tid]  # type: ignore[attr-defined]
     assert "一次返信" in str(row["初回返信日時"])
-    # 修正率が集計される
     m = client.get("/api/v1/metrics/response-time").json()
     assert m["replies_from_app"] == 2
     assert m["draft_edited_rate"] == 1.0
-    # ログに個人情報・本文を出さない
     for r in caplog.records:
         msg = r.getMessage()
         assert "青木" not in msg and "chihiro@example.com" not in msg and "申し訳" not in msg
@@ -173,4 +165,43 @@ def test_ticket_ids_follow_management_sheet_format(client: TestClient) -> None:
     ids = [str(_create(client)["ticket_id"]) for _ in range(3)]
     prefix = ids[0][:6]
     assert ids == [f"{prefix}{n:02d}" for n in (1, 2, 3)]
-    assert json.loads(json.dumps(ids))  # 文字列であること
+    assert json.loads(json.dumps(ids))
+
+
+def test_internal_message_is_recorded_and_reflected(client: TestClient) -> None:
+    t = _create(client)
+    tid = str(t["ticket_id"])
+    res = client.post(
+        f"/api/v1/tickets/{tid}/internal-message",
+        json={"to_team": "修理・アフターサービス担当", "subject": "【引き継ぎ】", "body": "対応をお願いします"},
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["delivery"] == "outbox"
+    ticket = data["ticket"]
+    assert ticket["status"] == "対応中"
+    assert ticket["internal_messages"][0]["to_team"] == "修理・アフターサービス担当"
+    assert ticket["first_response_at"] is None
+    row = _sheet_rows(client.tmp_path / "runtime" / "sheet.xlsx")[tid]  # type: ignore[attr-defined]
+    assert "修理・アフターサービス担当" in str(row["専門部署へ連絡"])
+
+
+def test_list_has_priority_candidate_until_judged(client: TestClient) -> None:
+    t = _create(client)
+    tid = str(t["ticket_id"])
+    item = next(i for i in client.get("/api/v1/tickets").json()["items"] if i["ticket_id"] == tid)
+    assert item["suggested_priority"] == "高"
+    assert item["priority"] is None
+    client.patch(f"/api/v1/tickets/{tid}", json={"version": 1, "priority": "中"})
+    item = next(i for i in client.get("/api/v1/tickets").json()["items"] if i["ticket_id"] == tid)
+    assert item["suggested_priority"] is None
+
+
+def test_drafts_accept_unsaved_judgement(client: TestClient) -> None:
+    t = _create(client)
+    tid = str(t["ticket_id"])
+    q = "priority=%E9%AB%98&team=%E4%BF%AE%E7%90%86%E3%83%BB%E3%82%A2%E3%83%95%E3%82%BF%E3%83%BC%E3%82%B5%E3%83%BC%E3%83%93%E3%82%B9%E6%8B%85%E5%BD%93"
+    memo = client.get(f"/api/v1/tickets/{tid}/handoff-memo?{q}").json()
+    assert memo["to_team"] == "修理・アフターサービス担当"
+    assert memo["subject"].startswith("【至急】")
+    assert client.get(f"/api/v1/tickets/{tid}").json()["priority"] is None

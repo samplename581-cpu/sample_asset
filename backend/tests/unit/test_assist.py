@@ -1,5 +1,3 @@
-"""判定の補助（類似事例・分類基準表ルール・情報不足の検知）の単体テスト。"""
-
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
@@ -60,7 +58,6 @@ def test_vote_uses_past_judgement() -> None:
 
 
 def test_vote_does_not_suggest_faq_when_precedents_had_none() -> None:
-    """色違いの前例は FAQ なしで対応されていたので、FAQ の案は出さない。"""
     votes = vote(INDEX.search("届いたデスクの色が注文と違う"))
     assert "faq_id" not in votes
 
@@ -78,7 +75,6 @@ def test_high_priority_keyword_overrides_with_reason() -> None:
 
 
 def test_delivery_within_two_days_becomes_high_and_handoff() -> None:
-    """分類基準表：配送予定日まで2日以内の日程変更は「高」。FAQ-04：3日前を過ぎたら配送センター。"""
     votes = {"category": FieldVote("配送関連", 1.0, "過去事例"), "priority": FieldVote("低", 1.0, "過去事例")}
     order = {"shipping_status": "出荷前", "delivery_date": "2026-11-21"}
     notes = apply_rules(votes, "配送日を11/24に変更したい", date(2026, 11, 19), order)
@@ -97,7 +93,7 @@ def test_change_after_shipping_goes_to_delivery_center() -> None:
 
 def test_keyword_category_needs_a_unique_winner() -> None:
     assert keyword_category("寝返りのたびにきしむ音がする", RULES)[0].name == "商品不良・破損"  # type: ignore[index]
-    assert keyword_category("変更したい", RULES) is None  # 配送関連と注文変更の両方に当たる
+    assert keyword_category("変更したい", RULES) is None
 
 
 def test_keyword_rule_applies_when_precedents_are_weak() -> None:
@@ -139,7 +135,6 @@ def _ticket(**kw: object) -> Ticket:
 
 
 def test_service_with_real_seed_finds_order_by_name_and_faq() -> None:
-    """業務観察 11/19 の実例：注文番号の記入がない問い合わせ（Q1119-05）。"""
     from helpdesk.api.faq import load_faq_documents
     from helpdesk.services.assist_service import load_case_index
 
@@ -162,6 +157,6 @@ def test_service_with_real_seed_finds_order_by_name_and_faq() -> None:
 
 def test_case_history_has_no_personal_information() -> None:
     text = (_SEED / "case_history.json").read_text(encoding="utf-8")
-    assert "@" not in text  # メールアドレスなし
-    assert "MK-" not in text  # 注文番号なし
+    assert "@" not in text
+    assert "MK-" not in text
     assert "customer" not in text

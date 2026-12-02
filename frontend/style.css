@@ -158,9 +158,6 @@ textarea { width: 100%; border: 1px solid #d1d5db; border-radius: 6px;
 .frt-done { font-size: 13px; color: #065f46; background: #d1fae5;
             border-radius: 6px; padding: 4px 10px; }
 
-/* ================================================================
-   12/1 FB 反映：件数タイル・絞り込み・判定・注文情報・返信欄
-   ================================================================ */
 .app-sub { font-size: 12px; font-weight: 400; color: #6b7280; margin-left: 4px; }
 .topbar-actions { display: flex; align-items: center; gap: 6px; }
 .btn-link { text-decoration: none; display: inline-block; }
@@ -244,6 +241,31 @@ button:disabled { opacity: .55; cursor: default; }
                 font-size: 13px; margin-bottom: 6px; }
 .response-log { list-style: none; font-size: 12px; color: #374151; }
 .response-log li { padding: 2px 0; }
+
+.mail-card { padding: 0; overflow: hidden; }
+.mail-head { padding: 10px 16px; border-bottom: 1px solid #e5e7eb; background: #f9fafb; }
+.mail-subject { font-weight: 700; font-size: 15px; }
+.mail-from { font-size: 12px; color: #6b7280; }
+.mail-body { margin: 0; padding: 12px 16px; font-family: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.mail-attach { padding: 0 16px 12px; font-size: 12px; color: #374151; }
+.card-summary { cursor: pointer; font-size: 14px; font-weight: 700; }
+.card-title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.card-title-row select { border: 1px solid #d1d5db; border-radius: 6px; padding: 3px 6px; font-size: 12px; background: #fff; }
+.send-check { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex: 1; cursor: pointer; }
+.suggest-note { font-size: 11px; color: #6d28d9; }
+.faq-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.faq-chip { font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid #c4b5fd; background: #f5f3ff; color: #5b21b6; }
+.faq-chip:hover { background: #ede9fe; }
+.small-row { flex-wrap: wrap; align-items: center; margin-top: 6px; margin-bottom: 0; }
+.confirm-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+               background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; margin-bottom: 14px; z-index: 2; }
+.confirm-summary { flex: 1; font-size: 13px; font-weight: 600; color: #1e3a8a; }
+.prio-suggest { border-style: dashed; opacity: .85; }
+.ticket-list li.ticket-item { border-left: 3px solid transparent; }
+.ticket-list li.lane-overdue { border-left-color: #ef4444; }
+.ticket-list li.lane-warning { border-left-color: #f59e0b; }
+.ticket-list li.lane-ok { border-left-color: #10b981; }
+.ticket-list li.active { border-left-color: #3b82f6; }
 
 @media (max-width: 1100px) {
   .judge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -419,7 +441,6 @@ button:disabled { opacity: .55; cursor: default; }
     color: #c4b5fd;
   }
 
-  /* ---- 12/1 追加分 ---- */
   .count-tile, .card, .faq-card { background: #1c1f26; border-color: #2d3139; }
   .count-tile:not(:disabled):hover { background: #1a2540; }
   .tile-label, .h-note, .app-sub, .meta-grid dt, .composer-source, .faq-share { color: #9ca3af; }
@@ -437,5 +458,13 @@ button:disabled { opacity: .55; cursor: default; }
   .prio-高 { background: #3b1111; color: #fca5a5; border-color: #7f1d1d; }
   .prio-中 { background: #3b2a0a; color: #fcd34d; border-color: #92400e; }
   .prio-低 { background: #052e16; color: #6ee7b7; border-color: #065f46; }
+
+  .mail-head { background: #252830; border-bottom-color: #2d3139; }
+  .mail-from, .mail-attach { color: #9ca3af; }
+  .card-title-row select { background: #252830; border-color: #3a3f4a; color: #d1d5db; }
+  .faq-chip { background: #1e1a40; border-color: #7c3aed; color: #c4b5fd; }
+  .suggest-note { color: #c4b5fd; }
+  .confirm-bar { background: #1a2540; border-color: #3b5998; }
+  .confirm-summary { color: #93c5fd; }
 
 } /* end @media (prefers-color-scheme: dark) */
