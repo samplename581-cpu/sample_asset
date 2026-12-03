@@ -324,6 +324,14 @@ dialog#settingsDlg::backdrop { background: rgba(0,0,0,.25); }
 .support-guide ol { margin: 0 0 0 20px; }
 .confirm-bar .help { margin-right: -4px; }
 
+.ticket-list .t-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0 0 2px; }
+.t-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: #6b7280; }
+.ticket-list .t-meta .t-remain { font-weight: 500; }
+.urgent-chip { font-size: 10px; font-weight: 700; padding: 0 6px; border-radius: 999px; background: #fee2e2; color: #991b1b; }
+.detail-remain.t-remain-overdue { color: #b91c1c; }
+.detail-remain.t-remain-warning { color: #b45309; }
+.detail-header .followup-chip { margin-right: 6px; }
+
 @media (max-width: 1100px) {
   .judge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .meta-grid { grid-template-columns: max-content 1fr; }
@@ -540,4 +548,6 @@ dialog#settingsDlg::backdrop { background: rgba(0,0,0,.25); }
   .support-guide .hint { color: #9ca3af; }
   .switch .knob { background: #3a3f4a; }
 
+  .urgent-chip { background: #3b1111; color: #fca5a5; }
+  .t-meta { color: #9ca3af; }
 } /* end @media (prefers-color-scheme: dark) */

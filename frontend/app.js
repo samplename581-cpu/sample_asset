@@ -153,23 +153,12 @@ function isTodayJST(isoStr) {
 function isDone(t) { return t.deadline_status === "responded" || t.deadline_status === "closed"; }
 
 function remainingLabel(t) {
-  if (t.deadline_status === "closed") return "完了（返信の記録なし）";
-  if (t.deadline_status === "responded") {
-    return `返信済み（受付から ${formatDuration(new Date(t.first_response_at) - new Date(t.created_at))}）`;
-  }
+  if (t.deadline_status === "closed") return "完了";
+  if (t.deadline_status === "responded") return "返信済み";
   const diff = new Date(t.due_at) - Date.now();
-  return diff >= 0 ? `残り ${formatDuration(diff)}` : `${formatDuration(-diff)} 超過`;
-}
-
-function deadlineBadge(status) {
-  switch (status) {
-    case "warning":   return { text: "期限間近", className: "dl-badge dl-badge-warning" };
-    case "overdue":   return { text: "期限超過", className: "dl-badge dl-badge-overdue" };
-    case "responded": return { text: "返信済み", className: "dl-badge dl-badge-responded" };
-    case "closed":    return { text: "完了",     className: "dl-badge dl-badge-responded" };
-    case "ok":        return { text: "期限内",   className: "dl-badge dl-badge-ok" };
-    default:          return null;
-  }
+  const day = 24 * 3600 * 1000;
+  if (diff >= 0) return diff >= day ? `あと${Math.floor(diff / day)}日` : `あと${formatDuration(diff)}`;
+  return -diff >= day ? "期限を過ぎています" : `${formatDuration(-diff)}過ぎています`;
 }
 
 async function loadProvider() {
@@ -302,16 +291,6 @@ function sortedTickets() {
   return [...loadedTickets].sort(sorters[sortSelect.value] || sorters.deadline);
 }
 
-function priorityChip(t) {
-  if (t.priority) return el("span", "prio-chip prio-" + t.priority, `緊急度 ${t.priority}`);
-  if (t.suggested_priority) {
-    const chip = el("span", "prio-chip prio-suggest prio-" + t.suggested_priority, `候補 ${t.suggested_priority}`);
-    chip.title = "内容から出した緊急度の候補（未確定）";
-    return chip;
-  }
-  return el("span", "prio-chip prio-none", "未判定");
-}
-
 function renderTicketList() {
   ticketList.textContent = "";
   const tickets = sortedTickets().filter(ticketMatchesFilter);
@@ -323,17 +302,15 @@ function renderTicketList() {
     const li = el("li", "ticket-item lane-" + t.deadline_status);
     li.dataset.id = t.ticket_id;
     if (t.ticket_id === currentTicketId) li.classList.add("active");
-    const row1 = el("div", "t-row1");
-    row1.appendChild(el("span", "t-id", t.ticket_id));
-    const badge = deadlineBadge(t.deadline_status);
-    if (badge) row1.appendChild(el("span", badge.className, badge.text));
-    row1.appendChild(priorityChip(t));
-    if (t.awaiting_reply_since) row1.appendChild(el("span", "followup-chip", "追加連絡"));
-    li.appendChild(row1);
-    li.appendChild(el("div", "t-title", t.title));
-    li.appendChild(el("div", "t-status", [t.status, t.category || t.suggested_category || "カテゴリ未判定", t.assigned_team || ""].filter(Boolean).join(" ・ ")));
-    li.appendChild(el("div", "t-due", `受付 ${formatJST(t.created_at)} → 期限 ${formatJST(t.due_at)}`));
-    li.appendChild(el("div", "t-remain t-remain-" + t.deadline_status, remainingLabel(t)));
+    const title = el("div", "t-title");
+    if (!isDone(t) && effectivePriority(t) === "高") title.appendChild(el("span", "urgent-chip", "急ぎ"));
+    if (t.awaiting_reply_since) title.appendChild(el("span", "followup-chip", "追加連絡"));
+    title.appendChild(document.createTextNode(t.title));
+    li.appendChild(title);
+    const meta = el("div", "t-meta");
+    meta.appendChild(el("span", "t-id", `${t.ticket_id} ・ ${formatJST(t.created_at)}`));
+    meta.appendChild(el("span", "t-remain t-remain-" + t.deadline_status, remainingLabel(t)));
+    li.appendChild(meta);
     li.addEventListener("click", () => selectTicket(t.ticket_id));
     ticketList.appendChild(li);
   });
@@ -413,12 +390,11 @@ function renderDetail(t) {
   detailId.textContent = t.ticket_id;
   detailStatus.textContent = t.status;
   detailDeadline.textContent = "";
-  const badge = deadlineBadge(t.deadline_status);
-  if (t.awaiting_reply_since) detailDeadline.appendChild(el("span", "followup-chip", "追加連絡に未返信"));
-  if (badge) {
-    detailDeadline.appendChild(el("span", badge.className, badge.text));
-    detailDeadline.appendChild(el("span", "detail-remain", ` 期限 ${formatJST(t.due_at)}（${remainingLabel(t)}）`));
-  }
+  if (t.awaiting_reply_since) detailDeadline.appendChild(el("span", "followup-chip", "追加連絡あり"));
+  const text = isDone(t)
+    ? remainingLabel(t)
+    : `返信の期限 ${formatJST(t.due_at)} ・ ${remainingLabel(t)}`;
+  detailDeadline.appendChild(el("span", "detail-remain t-remain-" + t.deadline_status, text));
   renderMail(t);
   renderLog(t);
 }
@@ -992,10 +968,6 @@ const HELP = {
     "問い合わせは、返信の期限が近い順に並んでいます。期限は、受付の時刻と緊急度（内容）から決まります。\n" +
     "左端の色は、赤が期限超過、黄が期限間近（残り2時間）、緑が期限内です。「候補 高」は、まだ判定していない件に出す緊急度の候補です。\n" +
     "上の件数の「未対応」「対応中」を押すと、その件だけになります。「絞り込み」では、カテゴリ・緊急度・担当と並び順を変えられます。"],
-  sheet: ["管理シート（Excel）",
-    "新しい問い合わせは、管理シートの最終行に自動で追記されます。アプリで確定した判定も、空いているセルに入ります。Excel で書き換えた値は上書きしません。\n" +
-    "Excel で開いている間は書き込めないので「反映待ち」になり、閉じると自動で反映されます。\n" +
-    "このボタンからは、いまの内容をすべて書いた管理シートをダウンロードできます。"],
   judge: ["判定",
     "カテゴリ・緊急度・対応区分・担当などの候補が入っています。候補は、過去4か月の管理シートで内容が似ている問い合わせの判定と、分類基準表、注文情報（配送状況・配送予定日）から出しています。\n" +
     "紫の文字は、まだ保存されていない候補です。直したいときは「変更する」を押してください。理由と過去の似た問い合わせも見られます。"],
@@ -1008,7 +980,8 @@ const HELP = {
     "専門部署へ引き継ぐ件のときに表示されます。連絡した記録は、管理シートの「専門部署へ連絡」の列にも残ります。"],
   confirm: ["確認して確定",
     "ここに書かれていること（判定の保存・お客様への返信・専門部署への連絡）を、まとめて行います。押す前に、上の内容を確認してください。\n" +
-    "お客様への最初の返信の時刻は自動で記録され、左下の「初回返信まで」の集計に入ります。AI が自動で送ることはありません。"],
+    "お客様への最初の返信の時刻は自動で記録され、左下の「初回返信まで」の集計に入ります。AI が自動で送ることはありません。\n" +
+    "確定した内容は管理シート（Excel）にも自動で入ります。Excel で書き換えた値は上書きしません。Excel を開いている間は右上に「反映待ち」と出て、閉じると入ります。"],
 };
 
 const SUPPORT_KEY = "helpdesk.support";
