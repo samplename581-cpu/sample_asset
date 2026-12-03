@@ -25,6 +25,7 @@ from helpdesk.api.faq import router as faq_router
 from helpdesk.api.health import router as health_router
 from helpdesk.api.masters import router as masters_router
 from helpdesk.api.metrics import router as metrics_router
+from helpdesk.api.public import router as public_router
 from helpdesk.api.rag import router as rag_router
 from helpdesk.api.sheet import router as sheet_router
 from helpdesk.api.tickets import router as tickets_router
@@ -469,6 +470,7 @@ app.include_router(rag_router, prefix=settings.API_PREFIX)
 app.include_router(metrics_router, prefix=settings.API_PREFIX)
 app.include_router(faq_router, prefix=settings.API_PREFIX)
 app.include_router(sheet_router, prefix=settings.API_PREFIX)
+app.include_router(public_router, prefix=settings.API_PREFIX)
 
 # Serve frontend static files if the directory exists (ビルド不要の最小 UI)
 _FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent.parent / "frontend"

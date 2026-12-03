@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <meta name="referrer" content="no-referrer" />
+  <title>お問い合わせへの追加連絡</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+           background: #f5f6f8; color: #1f2937; line-height: 1.7; }
+    .wrap { max-width: 640px; margin: 0 auto; padding: 32px 16px 48px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .lead { color: #4b5563; font-size: 14px; margin: 0 0 20px; }
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px; }
+    .ref { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 14px; margin: 0 0 20px; }
+    .ref dt { color: #6b7280; }
+    .ref dd { margin: 0; font-weight: 600; }
+    label { display: block; font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+    textarea { width: 100%; min-height: 180px; padding: 10px 12px; font: inherit; font-size: 15px;
+               border: 1px solid #d1d5db; border-radius: 8px; resize: vertical; background: inherit; color: inherit; }
+    .hint { font-size: 12px; color: #6b7280; margin: 6px 0 16px; display: flex; justify-content: space-between; }
+    button { appearance: none; border: 0; border-radius: 8px; padding: 12px 20px; font: inherit; font-weight: 700;
+             background: #2563eb; color: #fff; cursor: pointer; width: 100%; }
+    button:disabled { background: #93c5fd; cursor: default; }
+    .msg { border-radius: 8px; padding: 12px 14px; font-size: 14px; margin-bottom: 16px; }
+    .msg-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .msg-done { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .hidden { display: none !important; }
+    .note { font-size: 12px; color: #6b7280; margin-top: 16px; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #111318; color: #e5e7eb; }
+      .card { background: #1a1d24; border-color: #2d3139; }
+      .lead, .ref dt, .hint, .note { color: #9ca3af; }
+      textarea { border-color: #374151; }
+      .msg-error { background: #3b1414; color: #fecaca; border-color: #7f1d1d; }
+      .msg-done { background: #0f2e24; color: #a7f3d0; border-color: #065f46; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>お問い合わせへの追加連絡</h1>
+    <p class="lead">先日のお問い合わせについて、追加でお伝えいただくことがあればこちらからお送りください。担当者に届き、あらためてご連絡いたします。</p>
+
+    <div id="loading" class="card">読み込み中…</div>
+    <div id="error" class="msg msg-error hidden" role="alert"></div>
+
+    <section id="formCard" class="card hidden">
+      <dl class="ref">
+        <dt>受付番号</dt><dd id="refId"></dd>
+        <dt>受付日時</dt><dd id="refDate"></dd>
+        <dt>お問い合わせの種類</dt><dd id="refType"></dd>
+      </dl>
+      <div id="done" class="msg msg-done hidden" role="status"></div>
+      <form id="form">
+        <label for="body">追加でお伝えいただく内容</label>
+        <textarea id="body" maxlength="5000" required placeholder="例）写真を撮りました。脚の付け根に1cmほどのひびがあります。"></textarea>
+        <div class="hint"><span>写真はこのページからは送れません。必要な場合は担当者からご案内します。</span><span id="countText">0 / 5000</span></div>
+        <button id="submit" type="submit">送信する</button>
+      </form>
+      <p class="note">このページはお問い合わせごとの専用ページです。URLを他の方に教えないでください。</p>
+    </section>
+  </main>
+  <script src="followup.js"></script>
+</body>
+</html>

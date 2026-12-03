@@ -38,6 +38,7 @@
     .faq-empty { color: #9ca3af; font-size: 13px; padding: 16px; }
 
     .faq-item-category { font-size: 11px; color: #9ca3af; }
+    .faq-list-head { font-size: 12px; color: #6b7280; padding: 6px 12px; }
 
     /* ---- ダークモード: FAQ 専用スタイル ---- */
     @media (prefers-color-scheme: dark) {
@@ -91,8 +92,9 @@
       <div class="filter-row">
         <input id="faqKeyword" type="text" placeholder="キーワードを入力…" autocomplete="off" />
       </div>
+      <div id="faqListHead" class="faq-list-head"></div>
       <ul id="faqList" class="ticket-list">
-        <li class="faq-empty">キーワードを入力すると候補が表示されます</li>
+        <li class="faq-empty">読み込み中…</li>
       </ul>
     </aside>
 

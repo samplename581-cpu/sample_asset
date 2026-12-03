@@ -2,11 +2,13 @@ import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
+from pydantic import BaseModel
 
 from helpdesk.api.masters import read_master
 from helpdesk.config import Settings, get_settings
 from helpdesk.domain.business_calendar import compute_due_at, deadline_status
 from helpdesk.domain.errors import NotFoundError, ValidationError
+from helpdesk.domain.followup_link import append_followup_footer, followup_url
 from helpdesk.domain.handoff_template import render_handoff_draft, render_handoff_memo
 from helpdesk.domain.models import (
     CustomerMessage,
@@ -267,10 +269,11 @@ def reply_ticket(
 
     email_service = EmailService(settings)
     delivery = "outbox"
+    body = append_followup_footer(data.body, followup_url(settings, ticket_id))
     if email_service.is_configured:
         if not ticket.customer_email:
             raise ValidationError("このチケットにはお客様のメールアドレスが登録されていません")
-        email_service.send_reply(to_address=ticket.customer_email, subject=data.subject, body=data.body)
+        email_service.send_reply(to_address=ticket.customer_email, subject=data.subject, body=body)
         delivery = "smtp"
 
     record = ResponseRecord(
@@ -295,6 +298,20 @@ def reply_ticket(
         delivery=delivery,  # type: ignore[arg-type]
         first_response_recorded=first,
     )
+
+
+class FollowupLinkResponse(BaseModel):
+    url: str
+
+
+@router.get("/{ticket_id}/followup-link", response_model=FollowupLinkResponse)
+def get_followup_link(
+    request: Request,
+    ticket_id: str = _TICKET_ID_PATH,
+    settings: Settings = Depends(get_settings),
+) -> FollowupLinkResponse:
+    get_ticket_service(request).get_ticket(ticket_id)
+    return FollowupLinkResponse(url=followup_url(settings, ticket_id))
 
 
 @router.post(

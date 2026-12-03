@@ -12,6 +12,7 @@
     <span class="app-title">問い合わせ対応 <span class="app-sub">Helpdesk</span></span>
     <span class="topbar-actions">
       <a href="/faq.html" class="btn-secondary btn-link">🔍 FAQ 検索</a>
+      <a href="/sheet.html" class="btn-secondary btn-link" target="_blank" rel="noopener">📊 管理シート</a>
       <span id="sheetPending" class="badge badge-mock hidden" title="管理シートが Excel で開かれているため、閉じると自動で反映されます"></span>
       <button id="btnNewInquiry" class="btn-secondary">＋ 新規問い合わせ</button>
       <span id="providerBadge" class="badge badge-other">接続先を確認中…</span>
@@ -148,7 +149,7 @@
           <div id="mailAttach" class="mail-attach hidden"></div>
           <div id="mailThread"></div>
           <details id="followupBox" class="followup-box">
-            <summary>お客様からの追加連絡を貼り付ける</summary>
+            <summary>メールで届いた追加連絡を貼り付ける（追加連絡フォームから届いた分は自動で入ります）</summary>
             <textarea id="followupText" rows="5" placeholder="お客様から届いた2通目以降のメールの本文を貼り付けてください"></textarea>
             <div class="action-row small-row">
               <button id="btnAddFollowup" class="btn-secondary btn-small">追加する</button>
@@ -199,6 +200,7 @@
           </div>
           <div id="faqCandidates" class="faq-chips"></div>
           <textarea id="replyText" rows="10"></textarea>
+          <p class="reply-link-note">送るメールの末尾には、お客様が追加連絡を送れるページのURLが自動で付きます。<a id="followupLink" href="#" target="_blank" rel="noopener">お客様が見るページを開く</a></p>
           <details class="more-tools">
             <summary>その他</summary>
             <div class="action-row small-row">

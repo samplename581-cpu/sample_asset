@@ -105,6 +105,27 @@ def search_faq(
     return [doc for _, _, doc in scored[:limit]]
 
 
+def popular_faq(
+    docs: list[dict[str, Any]],
+    use_counts: dict[str, int],
+    limit: int,
+) -> list[dict[str, Any]]:
+    ranked = sorted(docs, key=lambda d: (-use_counts.get(d.get("faq_id") or "", 0), d.get("faq_id") or ""))
+    return ranked[:limit]
+
+
+def _faq_use_counts(request: Request) -> dict[str, int]:
+    repo = getattr(request.app.state, "ticket_repository", None)
+    if repo is None:
+        return {}
+    counts: dict[str, int] = {}
+    for t in repo.all_tickets():
+        fid = getattr(t, "faq_id", None)
+        if fid:
+            counts[fid] = counts.get(fid, 0) + 1
+    return counts
+
+
 # ---------------------------------------------------------------------------
 # Response models
 # ---------------------------------------------------------------------------
@@ -115,6 +136,7 @@ class FaqSuggestItem(BaseModel):
     answer: str | None
     answer_unavailable: bool
     category: str | None
+    use_count: int = 0
 
 
 class FaqSuggestResponse(BaseModel):
@@ -128,12 +150,13 @@ class FaqSuggestResponse(BaseModel):
 @router.get("/faq/suggest", response_model=FaqSuggestResponse)
 def suggest_faq(
     request: Request,
-    q: str = Query(min_length=1, max_length=200, description="検索キーワード"),
+    q: str = Query(default="", max_length=200, description="検索キーワード（空なら過去によく使われたFAQ順）"),
     limit: int = Query(default=20, ge=1, le=50, description="最大返却件数"),
 ) -> FaqSuggestResponse:
     """Return FAQ candidates that match the keyword query."""
     docs: list[dict[str, Any]] = getattr(request.app.state, "faq_documents", [])
-    matched = search_faq(docs, q, limit)
+    use_counts = _faq_use_counts(request)
+    matched = search_faq(docs, q, limit) if q.strip() else popular_faq(docs, use_counts, limit)
 
     items: list[FaqSuggestItem] = []
     for doc in matched:
@@ -145,6 +168,7 @@ def suggest_faq(
                 answer=answer,
                 answer_unavailable=(answer is None),
                 category=doc.get("category"),
+                use_count=use_counts.get(doc.get("faq_id") or "", 0),
             )
         )
 

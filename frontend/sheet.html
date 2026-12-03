@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>問い合わせ管理シート | Helpdesk</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    body { display: flex; flex-direction: column; height: 100vh; margin: 0; }
+    .sheet-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px;
+                     border-bottom: 1px solid #e5e7eb; background: #fff; }
+    .sheet-toolbar input { width: 260px; }
+    .sheet-meta { font-size: 12px; color: #6b7280; }
+    .sheet-meta strong { color: #111827; }
+    .sheet-path { font-size: 11px; color: #9ca3af; font-family: ui-monospace, Consolas, monospace; margin-left: auto; }
+    .sheet-notice { margin: 8px 16px 0; padding: 8px 12px; border-radius: 6px; font-size: 13px;
+                    background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+    .sheet-wrap { flex: 1; overflow: auto; margin: 8px 16px 16px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; }
+    table.sheet { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 100%; }
+    .sheet th, .sheet td { border-right: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; padding: 6px 8px;
+                           vertical-align: top; text-align: left; white-space: nowrap; }
+    .sheet th { position: sticky; top: 0; z-index: 2; background: #f3f4f6; font-weight: 700; color: #374151; }
+    .sheet th.rownum, .sheet td.rownum { position: sticky; left: 0; z-index: 1; background: #f9fafb; color: #9ca3af;
+                                         text-align: right; min-width: 36px; }
+    .sheet th.rownum { z-index: 3; background: #f3f4f6; }
+    .sheet td.wrap { white-space: normal; min-width: 280px; max-width: 420px; }
+    .sheet tbody tr:hover td { background: #f8fafc; }
+    .sheet tr.is-new td { background: #eff6ff; animation: sheet-flash 2.5s ease-out; }
+    .sheet tr.is-new td.rownum { color: #1d4ed8; font-weight: 700; }
+    @keyframes sheet-flash { from { background: #bfdbfe; } }
+    .sheet-empty { padding: 24px; color: #9ca3af; }
+    .new-count { font-size: 12px; font-weight: 700; color: #1d4ed8; }
+    @media (prefers-color-scheme: dark) {
+      .sheet-toolbar { background: #1a1d24; border-bottom-color: #2d3139; }
+      .sheet-meta strong { color: #e5e7eb; }
+      .sheet-notice { background: #3b2a0a; color: #fcd34d; border-color: #78350f; }
+      .sheet-wrap { background: #15171c; border-color: #2d3139; }
+      .sheet th, .sheet td { border-color: #2d3139; }
+      .sheet th, .sheet th.rownum { background: #22262e; color: #d1d5db; }
+      .sheet td.rownum { background: #1a1d24; }
+      .sheet tbody tr:hover td { background: #1e222a; }
+      .sheet tr.is-new td { background: #172554; }
+      .sheet tr.is-new td.rownum { color: #93c5fd; }
+      @keyframes sheet-flash { from { background: #1e3a8a; } }
+      .new-count { color: #93c5fd; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="app-title">問い合わせ管理シート <span class="app-sub">Excel の中身をそのまま表示</span></span>
+    <span class="topbar-actions">
+      <a href="/" class="btn-secondary btn-link">← 問い合わせ対応</a>
+    </span>
+  </header>
+
+  <div class="sheet-toolbar">
+    <input id="sheetFilter" type="text" placeholder="絞り込み（受付番号・お客様名・内容など）" />
+    <button id="btnReload" class="btn-secondary">今すぐ更新</button>
+    <span class="sheet-meta"><strong id="rowCount">—</strong> 件 ・ 最終読み込み <span id="readAt">—</span> ・ 1分ごとに自動更新</span>
+    <span id="newCount" class="new-count hidden"></span>
+    <span id="sheetPath" class="sheet-path"></span>
+  </div>
+  <div id="pendingNotice" class="sheet-notice hidden"></div>
+  <div id="errorBox" class="error-box hidden" style="margin: 8px 16px 0;"></div>
+
+  <div id="sheetWrap" class="sheet-wrap">
+    <div class="sheet-empty">読み込み中…</div>
+  </div>
+
+  <script src="sheet.js"></script>
+</body>
+</html>

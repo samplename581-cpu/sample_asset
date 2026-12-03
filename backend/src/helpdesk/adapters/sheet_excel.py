@@ -94,6 +94,37 @@ class ExcelSheetExporter:
     def pending_count(self) -> int:
         return len(self._pending)
 
+    @property
+    def pending_ids(self) -> list[str]:
+        return list(self._pending)
+
+    def read_rows(self) -> tuple[list[str], list[list[str]]]:
+        if not self._output_path.exists():
+            return [], []
+        data = self._output_path.read_bytes()
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        try:
+            ws = wb.worksheets[0]
+            header_row: int | None = None
+            headers: list[str] = []
+            rows: list[list[str]] = []
+            for idx, values in enumerate(ws.iter_rows(values_only=True), start=1):
+                if header_row is None:
+                    if idx > 30:
+                        break
+                    if "受付番号" in values:
+                        header_row = idx
+                        last = max(i for i, v in enumerate(values) if v is not None)
+                        headers = [_norm(v) for v in values[: last + 1]]
+                    continue
+                cells = [_norm(v) for v in values[: len(headers)]]
+                cells += [""] * (len(headers) - len(cells))
+                if cells[headers.index("受付番号")]:
+                    rows.append(cells)
+            return headers, rows
+        finally:
+            wb.close()
+
     def append_ticket(self, ticket: Ticket) -> None:
         self.upsert_ticket(ticket)
 

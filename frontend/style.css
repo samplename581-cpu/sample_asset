@@ -292,6 +292,9 @@ button:disabled { opacity: .55; cursor: default; }
 .followup-box { padding: 6px 16px 10px; border-top: 1px solid #f0f0f0; }
 .followup-box > summary { cursor: pointer; font-size: 12px; color: #6b7280; }
 .followup-box textarea { margin-top: 6px; }
+.reply-link-note { margin: 6px 0 0; font-size: 12px; color: #6b7280; }
+.reply-link-note a { margin-left: 6px; }
+.new-chip { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #dbeafe; color: #1e40af; margin-right: 4px; }
 .followup-chip { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #ffedd5; color: #9a3412; margin-right: 4px; }
 
 .iconBtn { display: inline-flex; align-items: center; justify-content: center; padding: 6px; background: none; border: none; color: #6b7280; border-radius: 6px; }
@@ -540,6 +543,7 @@ dialog#settingsDlg::backdrop { background: rgba(0,0,0,.25); }
   .mail-followup { border-top-color: #2d3139; }
   .followup-box { border-top-color: #2d3139; }
   .followup-chip { background: #3b2a0a; color: #fdba74; }
+  .new-chip { background: #1e2d55; color: #93c5fd; }
   .iconBtn { color: #9ca3af; }
   .iconBtn:hover { color: #e5e7eb; background: #252830; }
   .help { background: #252830; border-color: #3a3f4a; color: #9ca3af; }

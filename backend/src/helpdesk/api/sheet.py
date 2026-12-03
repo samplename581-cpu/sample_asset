@@ -44,6 +44,30 @@ def rebuild_sheet(request: Request) -> RebuildResponse:
     return RebuildResponse(rows=len(tickets), output_path=str(exporter.output_path))
 
 
+class SheetRows(BaseModel):
+    headers: list[str]
+    rows: list[list[str]]
+    pending_ids: list[str]
+    output_path: str
+    read_at: str
+
+
+@router.get("/rows", response_model=SheetRows)
+def sheet_rows(request: Request) -> SheetRows:
+    exporter = request.app.state.sheet_exporter
+    try:
+        headers, rows = exporter.read_rows()
+    except OSError as exc:
+        raise ConflictError("管理シートを読み込めませんでした。少し待ってから再度お試しください。") from exc
+    return SheetRows(
+        headers=headers,
+        rows=rows,
+        pending_ids=exporter.pending_ids,
+        output_path=str(exporter.output_path),
+        read_at=f"{datetime.now(_JST):%Y/%m/%d %H:%M:%S}",
+    )
+
+
 class SheetStatus(BaseModel):
     pending: int
     output_path: str

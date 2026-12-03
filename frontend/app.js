@@ -9,6 +9,8 @@ let masters = { categories: [], priorities: [], handlingTypes: [], teams: [], st
 let replyAuto = { source: null, text: "" };
 let memoAuto = { subject: "", text: "" };
 let lastCreatedId = null;
+let knownIds = null;
+const newIds = new Set();
 
 const ticketList         = document.getElementById("ticketList");
 const btnLoadMore        = document.getElementById("btnLoadMore");
@@ -33,6 +35,7 @@ const mailAttach         = document.getElementById("mailAttach");
 const mailThread         = document.getElementById("mailThread");
 const followupBox        = document.getElementById("followupBox");
 const followupText       = document.getElementById("followupText");
+const followupLink       = document.getElementById("followupLink");
 const btnAddFollowup     = document.getElementById("btnAddFollowup");
 const missingBox         = document.getElementById("missingBox");
 const missingList        = document.getElementById("missingList");
@@ -304,6 +307,7 @@ function renderTicketList() {
     if (t.ticket_id === currentTicketId) li.classList.add("active");
     const title = el("div", "t-title");
     if (!isDone(t) && effectivePriority(t) === "高") title.appendChild(el("span", "urgent-chip", "急ぎ"));
+    if (newIds.has(t.ticket_id)) title.appendChild(el("span", "new-chip", "新着"));
     if (t.awaiting_reply_since) title.appendChild(el("span", "followup-chip", "追加連絡"));
     title.appendChild(document.createTextNode(t.title));
     li.appendChild(title);
@@ -327,12 +331,52 @@ async function loadTickets(reset = false) {
     const data = await apiFetch("/tickets?" + params.toString());
     loadedTickets = loadedTickets.concat(data.items);
     nextCursor = data.next_cursor;
+    rememberIds();
     renderCounts();
     renderTicketList();
     btnLoadMore.disabled = !nextCursor;
     loadMetrics();
   } catch (e) {
     showError("問い合わせ一覧の取得に失敗しました: " + e.message);
+  } finally {
+    isLoading = false;
+  }
+}
+
+function rememberIds() {
+  if (!knownIds) knownIds = new Set();
+  loadedTickets.forEach(t => knownIds.add(t.ticket_id));
+}
+
+async function refreshTickets() {
+  if (isLoading) return false;
+  isLoading = true;
+  try {
+    const limit = Math.min(500, Math.max(200, loadedTickets.length));
+    const data = await apiFetch("/tickets?" + new URLSearchParams({ limit: String(limit) }).toString());
+    if (knownIds) data.items.forEach(t => { if (!knownIds.has(t.ticket_id)) newIds.add(t.ticket_id); });
+    loadedTickets = data.items;
+    nextCursor = data.next_cursor;
+    btnLoadMore.disabled = !nextCursor;
+    rememberIds();
+    const scroller = ticketList.closest(".pane-left") || ticketList;
+    const top = scroller.scrollTop;
+    const listTop = ticketList.scrollTop;
+    renderCounts();
+    renderTicketList();
+    const cur = currentTicket();
+    if (cur && !ticketDetail.classList.contains("hidden") && String((cur.customer_messages || []).length) !== mailThread.dataset.count) {
+      renderThread(cur);
+      detailDeadline.textContent = "";
+      if (cur.awaiting_reply_since) detailDeadline.appendChild(el("span", "followup-chip", "追加連絡あり"));
+      detailDeadline.appendChild(el("span", "detail-remain t-remain-" + cur.deadline_status, isDone(cur) ? remainingLabel(cur) : `返信の期限 ${formatJST(cur.due_at)} ・ ${remainingLabel(cur)}`));
+    }
+    scroller.scrollTop = top;
+    ticketList.scrollTop = listTop;
+    loadMetrics();
+    return true;
+  } catch (_) {
+    return false;
   } finally {
     isLoading = false;
   }
@@ -352,6 +396,7 @@ function currentTicket() {
 
 async function selectTicket(ticketId) {
   clearError();
+  newIds.delete(ticketId);
   currentTicketId = ticketId;
   currentAssist = null;
   inquiryForm.classList.add("hidden");
@@ -371,6 +416,7 @@ async function selectTicket(ticketId) {
     if (!ticket) { showError("問い合わせの取得に失敗しました: " + e.message); return; }
   }
   renderDetail(ticket);
+  loadFollowupLink(ticketId);
   renderJudgeForm(ticket, null);
   resetComposers();
 
@@ -418,15 +464,29 @@ function renderMail(t) {
   ].join("\n");
   mailAttach.textContent = t.has_attachment ? "📎 写真が添付されています" : "";
   mailAttach.classList.toggle("hidden", !t.has_attachment);
+  renderThread(t);
+  followupText.value = "";
+  followupBox.open = false;
+}
+
+function renderThread(t) {
   mailThread.textContent = "";
+  mailThread.dataset.count = String((t.customer_messages || []).length);
   (t.customer_messages || []).forEach(m => {
     const box = el("div", "mail-followup");
-    box.appendChild(el("div", "mail-followup-head", `お客様からの追加連絡　${formatJSTFull(m.received_at)}`));
+    const via = m.channel ? `（${m.channel}）` : "";
+    box.appendChild(el("div", "mail-followup-head", `お客様からの追加連絡${via}　${formatJSTFull(m.received_at)}`));
     box.appendChild(el("pre", "mail-body", m.body));
     mailThread.appendChild(box);
   });
-  followupText.value = "";
-  followupBox.open = false;
+}
+
+async function loadFollowupLink(ticketId) {
+  followupLink.removeAttribute("href");
+  try {
+    const { url } = await apiFetch(`/tickets/${encodeURIComponent(ticketId)}/followup-link`);
+    if (currentTicketId === ticketId) followupLink.href = url;
+  } catch (_) {}
 }
 
 const JUDGE_FIELDS = [
@@ -952,7 +1012,8 @@ filterInput.addEventListener("input", renderTicketList);
 statusCheckboxes.forEach(cb => cb.addEventListener("change", () => { quickFilter = null; renderCounts(); updateFilterBadge(); renderTicketList(); }));
 btnLoadMore.addEventListener("click", () => loadTickets(false));
 
-setInterval(() => {
+setInterval(async () => {
+  if (await refreshTickets()) return;
   const now = Date.now();
   loadedTickets.forEach(t => {
     if (isDone(t)) return;

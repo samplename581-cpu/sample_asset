@@ -35,6 +35,7 @@ class ResponseRecord(BaseModel):
 class CustomerMessage(BaseModel):
     received_at: datetime
     body: str = Field(min_length=1, max_length=10000)
+    channel: str | None = Field(None, max_length=40)
 
 
 class InternalMessage(BaseModel):

@@ -29,3 +29,10 @@ class SheetExporter(Protocol):
     @property
     def pending_count(self) -> int:
         ...
+
+    @property
+    def pending_ids(self) -> list[str]:
+        ...
+
+    def read_rows(self) -> tuple[list[str], list[list[str]]]:
+        ...
