@@ -196,7 +196,7 @@ def keyword_category(description: str, rules: Sequence[CategoryRule]) -> tuple[C
     return scored[0]
 
 
-def apply_rules(
+def _apply_rules_core(
     votes: dict[str, FieldVote],
     description: str,
     received_on: date,
@@ -290,6 +290,37 @@ def apply_rules(
     return notes
 
 
+_ORDER_RELATED = ("配送関連", "商品不良・破損", "注文変更・キャンセル")
+
+
+def apply_rules(
+    votes: dict[str, FieldVote],
+    description: str,
+    received_on: date,
+    order: Mapping[str, Any] | None,
+    category_rules: Sequence[CategoryRule] = (),
+    best_similarity: float | None = None,
+) -> list[RuleNote]:
+    notes = _apply_rules_core(votes, description, received_on, order, category_rules, best_similarity)
+    _align_team(votes, notes, category_rules)
+    return notes
+
+
+def _align_team(votes: dict[str, FieldVote], notes: list[RuleNote], category_rules: Sequence[CategoryRule]) -> None:
+    handling = votes["handling_type"].value if "handling_type" in votes else None
+    team = votes["assigned_team"].value if "assigned_team" in votes else None
+    category = votes["category"].value if "category" in votes else None
+    if handling == HANDOFF and team in (None, TEAM_DESK):
+        rule = next((r for r in category_rules if r.name == category), None)
+        target = rule.team if rule and rule.team and rule.team != TEAM_DESK else TEAM_REPAIR if category == "商品不良・破損" else TEAM_DELIVERY
+        votes["assigned_team"] = FieldVote(value=target, confidence=1.0, source="分類基準表")
+        notes.append(RuleNote(field="assigned_team", value=target,
+                              reason=f"専門部署へ引き継ぐため、分類基準表の対応先（{target}）を担当にしました"))
+    elif handling == FAQ_ANSWER and team not in (None, TEAM_DESK):
+        votes["assigned_team"] = FieldVote(value=TEAM_DESK, confidence=1.0, source="分類基準表")
+        notes.append(RuleNote(field="assigned_team", value=TEAM_DESK, reason="FAQで回答する件は窓口担当が対応します"))
+
+
 def detect_missing_information(
     *,
     category: str | None,
@@ -301,14 +332,15 @@ def detect_missing_information(
     best_similarity: float | None,
 ) -> list[str]:
     missing: list[str] = []
-    if not order_number:
+    needs_order = category is None or category in _ORDER_RELATED
+    if not order_number and needs_order:
         if order_candidates:
             missing.append(
                 f"注文番号が未記入です。お名前が一致する注文が{order_candidates}件あります（下の注文情報で確認してください）"
             )
         else:
             missing.append("注文番号が未記入です。お客様に注文番号を確認してください")
-    elif not order_found:
+    elif order_number and not order_found:
         missing.append("注文番号が注文管理システムに見つかりません。番号の誤りがないかお客様に確認してください")
     if category == "商品不良・破損" and not has_attachment:
         missing.append("傷・破損の写真がありません（FAQ-06：写真を送っていただくよう案内）")

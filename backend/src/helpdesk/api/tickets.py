@@ -364,7 +364,7 @@ def add_customer_message(
         raise ValidationError("received_at は現在時刻より未来にできません")
     if received_at < previous.created_at:
         raise ValidationError("received_at は受付日時より前にできません")
-    message = CustomerMessage(received_at=received_at, body=data.body)
+    message = CustomerMessage(received_at=received_at, body=data.body, channel="窓口で貼り付け")
     updated = request.app.state.ticket_repository.add_customer_message(ticket_id, message)
     logger.info("customer message added: ticket_id=%s", ticket_id)
     sync_sheet(request, updated, previous)

@@ -160,3 +160,37 @@ def test_case_history_has_no_personal_information() -> None:
     assert "@" not in text
     assert "MK-" not in text
     assert "customer" not in text
+
+
+def test_handoff_team_follows_classification_table() -> None:
+    votes = {
+        "category": FieldVote("配送関連", 0.6, "過去事例"),
+        "handling_type": FieldVote("専門部署へ引き継ぎ", 0.7, "過去事例"),
+        "assigned_team": FieldVote("窓口担当", 0.8, "過去事例"),
+    }
+    notes = apply_rules(votes, "届いたデスクの色が注文と違う", date(2026, 11, 19), None, RULES, best_similarity=0.6)
+    assert votes["assigned_team"].value == "配送センター担当"
+    assert any(n.field == "assigned_team" for n in notes)
+
+
+def test_faq_answer_is_handled_by_desk() -> None:
+    votes = {
+        "category": FieldVote("注文変更・キャンセル", 1.0, "過去事例"),
+        "handling_type": FieldVote("FAQで回答", 1.0, "過去事例"),
+        "assigned_team": FieldVote("配送センター担当", 0.6, "過去事例"),
+    }
+    apply_rules(votes, "色を変更したい", date(2026, 11, 19), None, RULES, best_similarity=0.9)
+    assert votes["assigned_team"].value == "窓口担当"
+
+
+def test_no_order_number_warning_for_store_questions() -> None:
+    msgs = detect_missing_information(
+        category="店舗・在庫・その他",
+        inquiry_type="店舗・在庫",
+        order_number=None,
+        order_found=False,
+        order_candidates=0,
+        has_attachment=False,
+        best_similarity=0.9,
+    )
+    assert not any("注文番号" in m for m in msgs)
