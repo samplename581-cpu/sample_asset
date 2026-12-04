@@ -5,6 +5,7 @@ import logging
 import re
 import time
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
 from helpdesk.domain.errors import ValidationError
 from helpdesk.domain.models import (
@@ -63,12 +64,20 @@ def build_ticket_query(ticket: Ticket) -> str:
     return "\n".join(lines)
 
 
+_JST = ZoneInfo("Asia/Tokyo")
+
+
 def build_ticket_facts(ticket: Ticket) -> str:
     """LLM Promptだけに渡す登録状況。値そのものは渡さず有無だけ（検索Queryには混ぜない）。"""
     order = "登録済み（番号は担当者が確認できる）" if ticket.order_number else "未登録"
     # Excel取込みのチケットは添付の記録が無いため「なし」と断定しない
     photo = "あり（受け取り済み。中身は担当者が確認する）" if ticket.has_attachment else "記録なし（担当者がメールで確認する）"
-    return f"注文番号: {order}\n写真の添付: {photo}"
+    # 日数の条件（配送予定日の3日前までなど）をAIが判断できるよう、受付日を渡す
+    received = ticket.created_at.astimezone(_JST) if ticket.created_at.tzinfo else ticket.created_at
+    weekday = "月火水木金土日"[received.weekday()]
+    return (
+        f"受付日: {received:%Y/%m/%d}（{weekday}）\n注文番号: {order}\n写真の添付: {photo}"
+    )
 
 
 def _document_type_of(document_id: str) -> str:
@@ -212,6 +221,11 @@ class RagService:
             "あなたは家具販売会社の問い合わせ窓口担当者の回答作成を支援します。\n"
             "次のルールを守ってください。\n"
             "- 参照情報だけを根拠に回答する。\n"
+            "- faq_id と一次回答には、お客様が求めていること（日付の変更、時間帯の指定、在庫の確認など）"
+            "に直接答える FAQ を選ぶ。言葉が似ているだけの FAQ は選ばない。\n"
+            "- FAQ や分類基準に日数の条件（配送予定日の3日前まで、など）があるときは、"
+            "<ticket_facts> の受付日と問い合わせ本文の日付から条件を満たすかを判断する。"
+            "<past_cases> の対応区分は当時の日付で決まったものなので、日数の条件はそのまま真似しない。\n"
             "- 参照情報のうち、この問い合わせに直接答えるものだけを使う。"
             "関係しないものの内容は書かず、citation_ids にも入れない。\n"
             "- 参照情報にない手順、URL、連絡先を作らない。\n"

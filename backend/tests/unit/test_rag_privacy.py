@@ -111,6 +111,7 @@ async def test_ticket_facts_reach_prompt_without_values() -> None:
     facts = build_ticket_facts(t)
     assert ORDER not in facts
     assert "注文番号: 登録済み" in facts and "写真の添付: あり" in facts
+    assert "受付日: " in facts
     assert "未登録" in build_ticket_facts(t.model_copy(update={"order_number": None}))
 
     llm = _CapturingLLM('{"draft_answer": "ok", "citation_ids": ["S1"]}')
