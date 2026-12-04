@@ -98,7 +98,7 @@ def add_business_time(start: datetime, business_days: int, settings: object) -> 
     ).total_seconds()
     remaining = day_seconds * business_days  # 進める秒数
 
-    current = start.astimezone(tz)
+    current = next_business_start(start, settings)
 
     while remaining > 0:
         # 今日の残り営業時間（秒）

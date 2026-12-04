@@ -23,6 +23,11 @@ class EmailService:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
+    @property
+    def is_configured(self) -> bool:
+        s = self._settings
+        return bool(s.SMTP_HOST and s.SMTP_USER and s.SMTP_PASSWORD and s.SMTP_FROM)
+
     def _check_configured(self) -> None:
         s = self._settings
         missing = [
@@ -72,15 +77,10 @@ class EmailService:
                         server.login(s.SMTP_USER, s.SMTP_PASSWORD)
                     server.send_message(msg)
         except smtplib.SMTPException as exc:
-            logger.error("SMTP error while sending reply: %s", exc)
-            raise ProviderError(f"メール送信に失敗しました: {exc}") from exc
+            logger.error("SMTP error while sending reply: error_type=%s", type(exc).__name__)
+            raise ProviderError("メール送信に失敗しました") from exc
         except OSError as exc:
-            logger.error("Network error while sending reply: %s", exc)
-            raise ProviderError(f"SMTPサーバーに接続できませんでした: {exc}") from exc
+            logger.error("Network error while sending reply: error_type=%s", type(exc).__name__)
+            raise ProviderError("SMTPサーバーに接続できませんでした") from exc
 
-        logger.info(
-            "Reply sent: to=%s subject=%r smtp_host=%s",
-            to_address,
-            subject,
-            s.SMTP_HOST,
-        )
+        logger.info("Reply sent via SMTP")

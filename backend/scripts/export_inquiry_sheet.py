@@ -23,6 +23,7 @@ if str(_BACKEND_SRC) not in sys.path:
 
 from helpdesk.adapters.sheet_excel import ExcelSheetExporter
 from helpdesk.config import Settings
+from helpdesk.domain.business_calendar import compute_due_at
 from helpdesk.domain.models import Ticket
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -95,6 +96,7 @@ def main() -> None:
     exporter = ExcelSheetExporter(
         template_path=str(template_path),
         output_path=str(output_path),
+        due_at_fn=lambda t: compute_due_at(t.created_at, t.priority, settings),
     )
     exporter.rebuild(tickets)
 

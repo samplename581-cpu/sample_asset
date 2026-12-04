@@ -7,15 +7,21 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from helpdesk.domain.errors import ConflictError, NotFoundError
 from helpdesk.domain.models import (
+    CustomerMessage,
+    InternalMessage,
+    ResponseRecord,
     Ticket,
     TicketCreate,
     TicketPage,
     TicketUpdate,
     build_ticket_title,
 )
+
+_JST = ZoneInfo("Asia/Tokyo")
 
 
 class JsonTicketRepository:
@@ -120,24 +126,26 @@ class JsonTicketRepository:
             raise NotFoundError(f"Ticket with ID '{ticket_id}' not found")
         return self._tickets[ticket_id]
 
-    def _generate_next_ticket_id(self) -> str:
+    def _generate_next_ticket_id(self, created_at: datetime) -> str:
+        prefix = "Q" + created_at.astimezone(_JST).strftime("%m%d") + "-"
         max_num = 0
         for tid in self._tickets.keys():
-            if tid.startswith("TKT-"):
-                num_part = tid[4:]
+            if tid.startswith(prefix):
+                num_part = tid[len(prefix) :]
                 if num_part.isdigit():
                     max_num = max(max_num, int(num_part))
-        return f"TKT-{max_num + 1:08d}"
+        return f"{prefix}{max_num + 1:02d}"
 
     def create_ticket(self, data: TicketCreate) -> Ticket:
         with self._lock:
-            ticket_id = self._generate_next_ticket_id()
+            now = datetime.now(UTC)
+            ticket_id = self._generate_next_ticket_id(now)
             ticket = Ticket.model_validate(
                 {
                     "ticket_id": ticket_id,
                     "title": build_ticket_title(data.product_name, data.description),
                     "description": data.description,
-                    "created_at": datetime.now(UTC),
+                    "created_at": now,
                     "customer_name": data.customer_name,
                     "customer_email": data.customer_email,
                     "order_number": data.order_number,
@@ -185,11 +193,67 @@ class JsonTicketRepository:
                 raise NotFoundError(ticket_id)
             if ticket.first_response_at is not None:
                 raise ConflictError(f"{ticket_id} にはすでに初回返信が記録されています")
+            record = ResponseRecord(
+                sent_at=responded_at, response_type=response_type, channel="アプリ外で送信"
+            )
             updated = ticket.model_copy(update={
                 "first_response_at": responded_at,
                 "first_response_type": response_type,
+                "responses": [*ticket.responses, record],
                 "version": ticket.version + 1,
             })
             self._tickets[ticket_id] = updated
             self._save_atomic()
             return updated
+
+    def record_response(self, ticket_id: str, record: ResponseRecord) -> tuple[Ticket, bool]:
+        with self._lock:
+            ticket = self._tickets.get(ticket_id)
+            if ticket is None:
+                raise NotFoundError(ticket_id)
+            update: dict[str, object] = {
+                "responses": [*ticket.responses, record],
+                "version": ticket.version + 1,
+            }
+            first = ticket.first_response_at is None
+            if first:
+                update["first_response_at"] = record.sent_at
+                update["first_response_type"] = record.response_type
+            updated = ticket.model_copy(update=update)
+            self._tickets[ticket_id] = updated
+            self._save_atomic()
+            return updated, first
+
+    def record_internal_message(self, ticket_id: str, message: InternalMessage) -> Ticket:
+        with self._lock:
+            ticket = self._tickets.get(ticket_id)
+            if ticket is None:
+                raise NotFoundError(ticket_id)
+            update: dict[str, object] = {
+                "internal_messages": [*ticket.internal_messages, message],
+                "version": ticket.version + 1,
+            }
+            if ticket.status == "未対応":
+                update["status"] = "対応中"
+            updated = ticket.model_copy(update=update)
+            self._tickets[ticket_id] = updated
+            self._save_atomic()
+            return updated
+
+    def add_customer_message(self, ticket_id: str, message: CustomerMessage) -> Ticket:
+        with self._lock:
+            ticket = self._tickets.get(ticket_id)
+            if ticket is None:
+                raise NotFoundError(ticket_id)
+            updated = ticket.model_copy(update={
+                "customer_messages": [*ticket.customer_messages, message],
+                "status": "未対応",
+                "version": ticket.version + 1,
+            })
+            self._tickets[ticket_id] = updated
+            self._save_atomic()
+            return updated
+
+    def all_tickets(self) -> list[Ticket]:
+        with self._lock:
+            return sorted(self._tickets.values(), key=lambda t: (t.created_at, t.ticket_id))

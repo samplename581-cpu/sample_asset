@@ -10,7 +10,7 @@
  * XSS対策: DOM 書き込みは textContent / textarea.value のみ使用。
  */
 
-const API_BASE = (window.API_BASE_URL || "http://127.0.0.1:8000") + "/api/v1";
+const API_BASE = (window.API_BASE_URL || "") + "/api/v1";
 
 // ── DOM refs ───────────────────────────────────────────────────────────────
 const faqKeyword      = document.getElementById("faqKeyword");
@@ -25,6 +25,7 @@ const faqCopyBtn      = document.getElementById("faqCopyBtn");
 const faqUnavailable  = document.getElementById("faqUnavailable");
 const faqErrorBox     = document.getElementById("faqErrorBox");
 const faqLoading      = document.getElementById("faqLoading");
+const faqListHead     = document.getElementById("faqListHead");
 
 // ── Utilities ──────────────────────────────────────────────────────────────
 function showError(msg) {
@@ -49,11 +50,6 @@ async function fetchSuggestions(query) {
   clearError();
   const q = query.trim();
 
-  if (!q) {
-    renderEmpty("キーワードを入力すると候補が表示されます");
-    return;
-  }
-
   showLoading();
   try {
     const params = new URLSearchParams({ q, limit: "20" });
@@ -63,6 +59,8 @@ async function fetchSuggestions(query) {
       throw new Error(body.detail || `HTTP ${res.status}`);
     }
     const data = await res.json();
+    if (faqKeyword.value.trim() !== q) return;
+    faqListHead.textContent = q ? `「${q}」の検索結果` : "よく使われている FAQ（過去の問い合わせでの利用順）";
     renderList(data.items);
   } catch (e) {
     showError("検索に失敗しました: " + e.message);
@@ -99,7 +97,7 @@ function renderList(items) {
 
     const categoryEl = document.createElement("div");
     categoryEl.className = "faq-item-category t-status";
-    categoryEl.textContent = item.category || "";
+    categoryEl.textContent = [item.faq_id, item.category, item.use_count ? `過去 ${item.use_count} 件で利用` : ""].filter(Boolean).join("　");
 
     li.appendChild(titleEl);
     li.appendChild(categoryEl);
@@ -170,3 +168,4 @@ faqKeyword.addEventListener("keydown", e => {
 
 // ── Init ───────────────────────────────────────────────────────────────────
 faqKeyword.focus();
+fetchSuggestions("");

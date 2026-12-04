@@ -70,6 +70,15 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str | None = None
     SMTP_FROM: str | None = None
     SMTP_USE_TLS: bool = True
+    TEAM_EMAILS: str = ""
+
+    PUBLIC_BASE_URL: str = "http://127.0.0.1:8000"
+    FOLLOWUP_LINK_SECRET: str | None = None
+
+    @property
+    def team_email_map(self) -> dict[str, str]:
+        pairs = (item.split("=", 1) for item in self.TEAM_EMAILS.split(";") if "=" in item)
+        return {k.strip(): v.strip() for k, v in pairs if k.strip() and v.strip()}
 
     @property
     def cors_origin_list(self) -> list[str]:

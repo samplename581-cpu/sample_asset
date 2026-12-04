@@ -19,6 +19,13 @@ os.environ["VECTOR_STORE_PROVIDER"] = "numpy"
 
 
 @pytest.fixture(autouse=True)
+def isolate_runtime_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = tmp_path / "_isolated_runtime"
+    monkeypatch.setenv("RUNTIME_DATA_DIR", str(runtime))
+    monkeypatch.setenv("SHEET_OUTPUT_PATH", str(runtime / "inquiry_management.xlsx"))
+
+
+@pytest.fixture(autouse=True)
 def reset_settings_cache() -> Generator[None]:
     """Clear the lru_cache on get_settings so env overrides take effect per test."""
     from helpdesk.config import get_settings

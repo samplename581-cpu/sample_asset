@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -163,7 +164,7 @@ def test_tickets_crud(client: TestClient) -> None:
     assert res.status_code == 201
     created = res.json()
     ticket_id = created["ticket_id"]
-    assert ticket_id.startswith("TKT-")
+    assert re.fullmatch(r"Q[0-9]{4}-[0-9]{2}", ticket_id)
     assert created["title"].startswith("3人掛けソファ「モリ」")
     assert created["customer_name"] == "佐藤 美咲"
     assert created["status"] == "未対応"

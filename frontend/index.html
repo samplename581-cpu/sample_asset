@@ -3,60 +3,91 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Helpdesk Support</title>
+  <title>問い合わせ対応 | Helpdesk</title>
   <link rel="stylesheet" href="style.css" />
   <script src="app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <span class="app-title">Helpdesk Support</span>
-    <span>
-      <a href="/faq.html" class="btn-secondary" style="text-decoration:none;margin-right:4px;">🔍 FAQ 検索</a>
+    <span class="app-title">問い合わせ対応 <span class="app-sub">Helpdesk</span></span>
+    <span class="topbar-actions">
+      <a href="/faq.html" class="btn-secondary btn-link">🔍 FAQ 検索</a>
+      <a href="/sheet.html" class="btn-secondary btn-link" target="_blank" rel="noopener">📊 管理シート</a>
+      <span id="sheetPending" class="badge badge-mock hidden" title="管理シートが Excel で開かれているため、閉じると自動で反映されます"></span>
       <button id="btnNewInquiry" class="btn-secondary">＋ 新規問い合わせ</button>
       <span id="providerBadge" class="badge badge-other">接続先を確認中…</span>
+      <button id="settingsBtn" type="button" class="iconBtn" title="設定" aria-label="設定">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+        </svg>
+      </button>
     </span>
   </header>
+  <div id="helpPop" role="dialog" hidden></div>
+  <dialog id="settingsDlg">
+    <div class="dlgHead"><h3>設定</h3><button id="settingsClose" type="button" class="btn-secondary btn-small">閉じる</button></div>
+    <div class="setSec">
+      <h4>使い方のサポート</h4>
+      <label class="switch"><input type="checkbox" id="supportToggle"><span class="knob"></span> 各機能の横に説明（i）を表示する</label>
+      <div id="supportGuide" class="support-guide">
+        <p class="hint">「i」を押すと、その機能の説明が出ます。もう一度押すか、ほかの場所を押すと閉じます。</p>
+        <ol>
+          <li>左の一覧から問い合わせを選びます（期限が近い順に並んでいます）。</li>
+          <li>受信メールを読み、入っている判定と返信の下書きを確認します。</li>
+          <li>必要なところだけ直して「確認して確定」を押します。</li>
+        </ol>
+      </div>
+    </div>
+  </dialog>
 
   <div class="layout">
-    <!-- 左ペイン: Ticket一覧 -->
     <aside class="pane-left">
-      <div id="metricsBar" class="metrics-bar">
-        <span id="metricsText" class="metrics-text">集計を読み込み中…</span>
-      </div>
-      <div class="status-filter-row">
-        <label class="status-cb"><input type="checkbox" name="statusFilter" value="未対応" checked /><span>未対応</span></label>
-        <label class="status-cb"><input type="checkbox" name="statusFilter" value="対応中" checked /><span>対応中</span></label>
-        <label class="status-cb"><input type="checkbox" name="statusFilter" value="完了" checked /><span>完了</span></label>
-      </div>
+      <div id="countTiles" class="count-tiles" aria-label="件数"></div>
       <div class="filter-row">
-        <input id="filterKeyword" type="text" placeholder="キーワードで絞り込み" />
-        <button id="btnFilter">検索</button>
+        <input id="filterKeyword" type="text" placeholder="検索（受付番号・お名前・内容など）" />
+        <button id="btnToggleFilter" type="button" class="filter-toggle">絞り込み</button>
+        <button type="button" class="help" data-help="list" aria-label="説明: 一覧と絞り込み">i</button>
       </div>
-      <div class="sort-row">
-        <label for="sortOrder">並び順:</label>
-        <select id="sortOrder">
-          <option value="deadline">期限が近い順</option>
-          <option value="created_at">受付順（新着）</option>
-        </select>
+      <div id="filterPanel" class="filter-panel hidden">
+        <div class="status-filter-row">
+          <label class="status-cb"><input type="checkbox" name="statusFilter" value="未対応" checked /><span>未対応</span></label>
+          <label class="status-cb"><input type="checkbox" name="statusFilter" value="対応中" checked /><span>対応中</span></label>
+          <label class="status-cb"><input type="checkbox" name="statusFilter" value="完了" /><span>完了</span></label>
+        </div>
+        <div class="filter-grid">
+          <select id="filterCategory" aria-label="カテゴリで絞り込み"><option value="">カテゴリ：すべて</option></select>
+          <select id="filterPriority" aria-label="緊急度で絞り込み"><option value="">緊急度：すべて</option></select>
+          <select id="filterTeam" aria-label="担当で絞り込み"><option value="">担当：すべて</option></select>
+          <select id="sortOrder" aria-label="並び順">
+            <option value="deadline">期限が近い順</option>
+            <option value="priority">緊急度が高い順</option>
+            <option value="oldest">受付が古い順</option>
+            <option value="newest">受付が新しい順</option>
+          </select>
+        </div>
       </div>
       <ul id="ticketList" class="ticket-list">
         <li class="placeholder">読み込み中…</li>
       </ul>
       <div class="pagination-row">
         <button id="btnLoadMore" disabled>さらに読み込む</button>
+        <div id="metricsBar" class="metrics-bar">
+          <span id="metricsText" class="metrics-text">集計を読み込み中…</span>
+        </div>
       </div>
     </aside>
 
-    <!-- 右ペイン: Ticket詳細 + RAG -->
     <main class="pane-right" id="detailPane">
+      <div id="errorBox" class="error-box hidden" role="alert"></div>
+      <div id="loadingSpinner" class="loading hidden">処理中…</div>
       <div id="noSelection" class="no-selection">
-        <p>左の一覧からチケットを選択してください</p>
+        <p>左の一覧から問い合わせを選んでください</p>
       </div>
 
-      <!-- 問い合わせフォーム -->
       <section id="inquiryForm" class="hidden">
-        <h2>お問い合わせ</h2>
-        <p class="meta-text">受付番号は送信後にシステムが発行します。氏名・メールアドレス・注文番号は検索・回答案生成には使用されません。</p>
+        <h2>お問い合わせフォーム</h2>
+        <p class="meta-text">お客様がオンラインストアで入力するフォームと同じ項目です。送信すると受付番号が発行され、管理シート（Excel）に自動で転記されます。</p>
         <form id="formInquiry" novalidate>
           <div class="field" data-req>
             <label for="fName">お名前<span class="req">必須</span></label>
@@ -85,19 +116,20 @@
           </div>
           <div class="field" data-req>
             <label for="fBody">お問い合わせ内容<span class="req">必須</span></label>
-            <textarea id="fBody" rows="6" maxlength="4000" placeholder="例）10月22日に配送予定のソファですが、10月25日に変更をお願いできますでしょうか。"></textarea>
+            <textarea id="fBody" rows="6" maxlength="4000" placeholder="例）11月21日に配送予定のソファですが、11月24日に変更をお願いできますでしょうか。"></textarea>
             <div class="field-error">お問い合わせ内容を入力してください</div>
           </div>
           <div class="field">
             <label for="fPhoto">写真の添付<span class="opt">任意</span></label>
             <input type="file" id="fPhoto" accept="image/jpeg,image/png,image/webp" />
-            <div class="hint">本体は保存・送信されません。添付ありの有無だけを記録します。</div>
+            <div class="hint">画像は保存しません。「写真あり」かどうかだけを記録します。</div>
           </div>
           <button type="submit" id="btnSubmitInquiry" class="btn-primary">送信する</button>
         </form>
         <div id="inquiryDone" class="hidden done-box" aria-live="polite">
           <h3>お問い合わせを受け付けました</h3>
-          <p>受付番号: <strong id="doneTicketId"></strong></p>
+          <p>受付番号: <strong id="doneTicketId"></strong>（管理シートに転記しました）</p>
+          <button id="btnOpenCreated" class="btn-secondary">この問い合わせを開く</button>
         </div>
       </section>
 
@@ -105,57 +137,107 @@
         <section class="detail-header">
           <span id="detailId" class="ticket-id"></span>
           <span id="detailStatus" class="status-badge"></span>
+          <span id="detailDeadline"></span>
         </section>
-        <h2 id="detailTitle"></h2>
-        <p id="detailMeta" class="meta-text"></p>
-        <p id="detailDesc" class="description"></p>
 
-        <div class="action-row">
-          <button id="btnSearch" class="btn-secondary">🔍 関連文書を検索</button>
-          <button id="btnDraft" class="btn-primary">✏️ 回答案を作成</button>
-          <button id="btnHandoffDraft" class="btn-secondary">📋 一次返信の下書きを作成</button>
+        <section class="card mail-card">
+          <div class="mail-head">
+            <div id="mailSubject" class="mail-subject"></div>
+            <div id="mailFrom" class="mail-from"></div>
+          </div>
+          <pre id="mailBody" class="mail-body"></pre>
+          <div id="mailAttach" class="mail-attach hidden"></div>
+          <div id="mailThread"></div>
+          <details id="followupBox" class="followup-box">
+            <summary>メールで届いた追加連絡を貼り付ける（追加連絡フォームから届いた分は自動で入ります）</summary>
+            <textarea id="followupText" rows="5" placeholder="お客様から届いた2通目以降のメールの本文を貼り付けてください"></textarea>
+            <div class="action-row small-row">
+              <button id="btnAddFollowup" class="btn-secondary btn-small">追加する</button>
+            </div>
+          </details>
+        </section>
+
+        <div id="missingBox" class="notice-box hidden">
+          <ul id="missingList"></ul>
         </div>
 
-        <!-- 一次返信の下書き -->
-        <section id="handoffSection" class="hidden">
-          <h3>一次返信の下書き</h3>
-          <textarea id="handoffDraftText" rows="10"></textarea>
-          <div class="handoff-actions">
-            <button id="btnCopyHandoff" class="btn-secondary">コピー</button>
-            <button id="btnGoFirstResponse" class="btn-secondary">→ 初回返信を記録（一次返信）</button>
+        <details id="orderSection" class="card fold hidden">
+          <summary class="card-summary"><span id="orderSummary">注文情報</span></summary>
+          <div id="orderBody"></div>
+        </details>
+
+        <section class="card">
+          <div class="judge-line">
+            <span class="judge-label">判定</span>
+            <button type="button" class="help" data-help="judge" aria-label="説明: 判定">i</button>
+            <span id="judgeSummary" class="judge-summary"></span>
+            <button id="btnToggleJudge" type="button" class="btn-link-plain">変更する</button>
+          </div>
+          <div id="judgeDetail" class="hidden">
+            <div id="judgeForm" class="judge-grid"></div>
+            <div class="field-inline">
+              <label for="jNotes">備考</label>
+              <input id="jNotes" type="text" maxlength="4000" placeholder="例）写真あり。使用はできる" />
+            </div>
+            <ul id="ruleNotes" class="rule-notes"></ul>
+            <details id="similarBox" class="similar-box">
+              <summary id="similarSummary">過去の似た問い合わせ</summary>
+              <table class="similar-table">
+                <thead><tr><th>内容（要約）</th><th>件数</th><th>カテゴリ</th><th>緊急度</th><th>対応区分</th><th>FAQ</th><th>備考</th></tr></thead>
+                <tbody id="similarBody"></tbody>
+              </table>
+            </details>
           </div>
         </section>
 
-        <!-- 検索結果 -->
-        <section id="searchResults" class="hidden">
-          <h3>検索結果</h3>
-          <ul id="searchList" class="source-list"></ul>
+        <section class="card">
+          <div class="card-title-row">
+            <label class="send-check"><input type="checkbox" id="chkCustomer" /> お客様へ返信する <button type="button" class="help" data-help="reply" aria-label="説明: お客様への返信">i</button></label>
+            <select id="replyType" aria-label="返信の種類">
+              <option value="回答">回答</option>
+              <option value="一次返信">一次返信</option>
+            </select>
+          </div>
+          <div id="faqCandidates" class="faq-chips"></div>
+          <textarea id="replyText" rows="10"></textarea>
+          <p class="reply-link-note">送るメールの末尾には、お客様が追加連絡を送れるページのURLが自動で付きます。<a id="followupLink" href="#" target="_blank" rel="noopener">お客様が見るページを開く</a></p>
+          <details class="more-tools">
+            <summary>その他</summary>
+            <div class="action-row small-row">
+              <span id="composerSource" class="composer-source"></span>
+              <button id="btnHandoffDraft" class="btn-secondary btn-small">一次返信のひな形</button>
+              <button id="btnDraft" class="btn-secondary btn-small">AI で回答案</button>
+              <button id="btnToInternal" class="btn-secondary btn-small">この文面を専門部署にも送る</button>
+            </div>
+            <div id="draftInfo" class="hidden">
+              <ul id="citationList" class="source-list"></ul>
+              <p id="draftMeta" class="meta-text"></p>
+            </div>
+          </details>
         </section>
 
-        <!-- 回答案 -->
-        <section id="draftSection" class="hidden">
-          <h3>回答案 <span class="draft-label">(Human Review が必要です)</span></h3>
-          <div class="warning-box">⚠️ この回答は AI が生成した下書きです。必ず内容を確認してから使用してください。自動送信はされません。</div>
-          <textarea id="draftText" rows="8"></textarea>
-          <h4>参照元</h4>
-          <ul id="citationList" class="source-list"></ul>
-          <p id="draftMeta" class="meta-text"></p>
-          <div class="action-row">
-            <button id="btnReply" class="btn-primary">📧 返信を送信する</button>
+        <section id="internalSection" class="card hidden">
+          <div class="card-title-row">
+            <label class="send-check"><input type="checkbox" id="chkInternal" /> 専門部署へ連絡する <button type="button" class="help" data-help="internal" aria-label="説明: 専門部署への連絡">i</button></label>
+            <select id="internalTeam" aria-label="連絡先"></select>
           </div>
-          <div id="replyDone" class="hidden done-box" aria-live="polite">
-            <p>✓ メールを送信しました</p>
-          </div>
+          <input id="handoffMemoSubject" type="text" class="memo-subject" aria-label="件名" />
+          <textarea id="handoffMemoText" rows="12"></textarea>
         </section>
 
-        <!-- エラー表示 -->
-        <div id="errorBox" class="error-box hidden"></div>
+        <div class="confirm-bar">
+          <span id="confirmSummary" class="confirm-summary"></span>
+          <button type="button" class="help" data-help="confirm" aria-label="説明: 確認して確定">i</button>
+          <button id="btnConfirmAll" class="btn-primary">確認して確定</button>
+        </div>
+        <div id="confirmDone" class="hidden done-box" aria-live="polite"></div>
 
-        <!-- ローディング -->
-        <div id="loadingSpinner" class="loading hidden">処理中…</div>
+        <details class="card fold">
+          <summary class="card-summary"><span id="logSummary">対応の記録</span></summary>
+          <ul id="responseLog" class="response-log"></ul>
+        </details>
       </div>
     </main>
   </div>
-
 </body>
 </html>

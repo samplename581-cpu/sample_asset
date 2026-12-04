@@ -1,9 +1,11 @@
+import asyncio
 import json
 import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +25,12 @@ from helpdesk.api.faq import router as faq_router
 from helpdesk.api.health import router as health_router
 from helpdesk.api.masters import router as masters_router
 from helpdesk.api.metrics import router as metrics_router
+from helpdesk.api.public import router as public_router
 from helpdesk.api.rag import router as rag_router
+from helpdesk.api.sheet import router as sheet_router
 from helpdesk.api.tickets import router as tickets_router
 from helpdesk.config import get_settings
+from helpdesk.domain.business_calendar import compute_due_at
 from helpdesk.domain.errors import (
     ConflictError,
     HelpdeskError,
@@ -33,8 +38,15 @@ from helpdesk.domain.errors import (
     ProviderError,
     ValidationError,
 )
+from helpdesk.domain.models import Ticket
 from helpdesk.ports.embeddings import EmbeddingPort
 from helpdesk.ports.vector_store import ChunkRecord
+from helpdesk.services.assist_service import (
+    AssistService,
+    OrderBook,
+    load_case_index,
+    load_category_rules,
+)
 from helpdesk.services.rag_service import RagService
 
 logger = logging.getLogger("helpdesk")
@@ -179,6 +191,44 @@ def _load_rag_service(settings: Any) -> RagService | None:
         return None
 
 
+def _check_sheet_template(template_path: str) -> None:
+    try:
+        import openpyxl
+
+        wb = openpyxl.load_workbook(template_path)
+        header_row, col_map = ExcelSheetExporter._detect_header(wb.worksheets[0])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "sheet_exporter: テンプレートを読めません (%s)。template_path=%s",
+            type(exc).__name__,
+            template_path,
+        )
+        return
+    required = {"受付番号", "受付日時", "お客様名", "問い合わせ内容（要約）", "ステータス"}
+    missing = required - set(col_map) if header_row is not None else required
+    if missing:
+        logger.warning(
+            "sheet_exporter: テンプレートに必須見出しがありません: %s。template_path=%s",
+            sorted(missing),
+            template_path,
+        )
+
+
+async def _flush_sheet_loop(app: FastAPI, interval: float = 30.0) -> None:
+    def load(tid: str) -> Ticket | None:
+        try:
+            return app.state.ticket_repository.get_ticket(tid)  # type: ignore[no-any-return]
+        except NotFoundError:
+            return None
+
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(app.state.sheet_exporter.flush_pending, load)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("sheet_exporter: 反映待ちの再試行に失敗しました (%s)", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
@@ -187,45 +237,32 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runtime_data_dir=settings.RUNTIME_DATA_DIR,
         seed_file_name=settings.TICKET_SEED_FILE,
     )
+    def due_at(ticket: Ticket) -> datetime:
+        return compute_due_at(ticket.created_at, ticket.priority, settings)
+
     sheet_exporter = ExcelSheetExporter(
         template_path=settings.SHEET_TEMPLATE_PATH,
         output_path=settings.SHEET_OUTPUT_PATH,
+        due_at_fn=due_at,
     )
-    # 起動時に見出し行を検査する（問題があれば警告を出すが起動は止めない）
-    try:
-        import openpyxl as _openpyxl
-
-        _wb = _openpyxl.load_workbook(settings.SHEET_TEMPLATE_PATH)
-        _header_row, _col_map = sheet_exporter._detect_header(_wb.worksheets[0])
-        if _header_row is None:
-            logger.warning(
-                "sheet_exporter: テンプレートに見出し行が見つかりません。"
-                "template_path=%s",
-                settings.SHEET_TEMPLATE_PATH,
-            )
-        else:
-            required = {"受付番号", "受付日時", "お客様名", "問い合わせ内容（要約）", "ステータス"}
-            missing = required - set(_col_map.keys())
-            if missing:
-                logger.warning(
-                    "sheet_exporter: テンプレートに必須見出しがありません: %s。"
-                    "template_path=%s",
-                    missing,
-                    settings.SHEET_TEMPLATE_PATH,
-                )
-    except Exception as _exc:
-        logger.warning(
-            "sheet_exporter: テンプレート検査でエラーが発生しました (%s)。"
-            "template_path=%s",
-            type(_exc).__name__,
-            settings.SHEET_TEMPLATE_PATH,
-        )
+    _check_sheet_template(settings.SHEET_TEMPLATE_PATH)
     app.state.sheet_exporter = sheet_exporter
     app.state.rag_service = _load_rag_service(settings)
     app.state.llm = create_llm(settings)
     app.state.faq_documents = load_faq_documents(settings.SEED_DATA_DIR)
     logger.info("FAQ documents loaded: count=%d", len(app.state.faq_documents))
+    seed_dir = Path(settings.SEED_DATA_DIR)
+    app.state.order_book = OrderBook.load(seed_dir / "orders.json")
+    app.state.assist_service = AssistService(
+        case_index=load_case_index(seed_dir / "case_history.json"),
+        order_book=app.state.order_book,
+        faq_documents=app.state.faq_documents,
+        signature=settings.SUPPORT_SIGNATURE,
+        category_rules=load_category_rules(seed_dir / "masters.json"),
+    )
+    flush_task = asyncio.create_task(_flush_sheet_loop(app))
     yield
+    flush_task.cancel()
     # Shutdown: close resources
     rag_service = getattr(app.state, "rag_service", None)
     if rag_service is not None:
@@ -432,6 +469,8 @@ app.include_router(masters_router, prefix=settings.API_PREFIX)
 app.include_router(rag_router, prefix=settings.API_PREFIX)
 app.include_router(metrics_router, prefix=settings.API_PREFIX)
 app.include_router(faq_router, prefix=settings.API_PREFIX)
+app.include_router(sheet_router, prefix=settings.API_PREFIX)
+app.include_router(public_router, prefix=settings.API_PREFIX)
 
 # Serve frontend static files if the directory exists (ビルド不要の最小 UI)
 _FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent.parent / "frontend"
